@@ -1121,17 +1121,50 @@ export default function LuminaCore() {
   // Native → ExpoSpeechRecognitionModule via useSpeechRecognitionEvent.
   const webRecRef = useRef<any>(null);
 
+  // 🫀 Rhythm refs — shared between web + native paths.
+  // hesitation   = time from mic-start to first transcript fragment
+  // speechDur    = onstart → onend
+  // silenceGap   = previous onend → next onstart
+  const micStartRef = useRef<number>(0);
+  const micFirstSpeechRef = useRef<number | null>(null);
+  const micLastEndRef = useRef<number>(0);
+
+  const rhythmOnStart = () => {
+    const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
+    if (micLastEndRef.current > 0) {
+      EvolutionCore.reportMetric("silence_gap", now - micLastEndRef.current);
+    }
+    micStartRef.current = now;
+    micFirstSpeechRef.current = null;
+  };
+  const rhythmOnFirstResult = () => {
+    if (micFirstSpeechRef.current !== null) return; // already recorded
+    if (micStartRef.current === 0) return;
+    const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
+    micFirstSpeechRef.current = now;
+    EvolutionCore.reportMetric("hesitation", now - micStartRef.current);
+  };
+  const rhythmOnEnd = () => {
+    const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
+    if (micStartRef.current > 0) {
+      EvolutionCore.reportMetric("speech_duration", now - micStartRef.current);
+    }
+    micLastEndRef.current = now;
+    micStartRef.current = 0;
+  };
+
   useSpeechRecognitionEvent("start", () => {
-    if (Platform.OS !== "web") setListening(true);
+    if (Platform.OS !== "web") { setListening(true); rhythmOnStart(); }
   });
   useSpeechRecognitionEvent("end", () => {
-    if (Platform.OS !== "web") setListening(false);
+    if (Platform.OS !== "web") { setListening(false); rhythmOnEnd(); }
   });
   useSpeechRecognitionEvent("result", (event: any) => {
     if (Platform.OS === "web") return;
     const transcript: string = event?.results?.[0]?.transcript ?? "";
     const isFinal: boolean = Boolean(event?.isFinal);
     if (!transcript) return;
+    rhythmOnFirstResult();
     if (isFinal) {
       setInterimText("");
       setInput("");
@@ -1256,11 +1289,12 @@ export default function LuminaCore() {
             if (watchdog) { clearTimeout(watchdog); watchdog = null; }
           };
 
-          r.onstart = () => { setListening(true); };
+          r.onstart = () => { setListening(true); rhythmOnStart(); };
           r.onend = () => {
             clearWatch();
             setListening(false);
             setInterimText("");
+            rhythmOnEnd();
             // 🧊 hard-reset — release the instance so next start is clean
             webRecRef.current = null;
           };
@@ -1268,6 +1302,7 @@ export default function LuminaCore() {
             clearWatch();
             setListening(false);
             setInterimText("");
+            rhythmOnEnd();
             webRecRef.current = null;
             const code = e?.error;
             if (code === "not-allowed" || code === "service-not-allowed") {
@@ -1297,6 +1332,7 @@ export default function LuminaCore() {
           r.onresult = (e: any) => {
             heardSomething = true;
             clearWatch();
+            rhythmOnFirstResult();
             let interim = "";
             let finalText = "";
             const results = e?.results;

@@ -28,6 +28,8 @@ export type Metrics = {
   fpsSamples: number[];   // rolling FPS
   interrupts: number;     // user cut off TTS this window
   returns: number;        // /sigil visits this window
+  // 🫀 rhythm signals — generic numeric accumulators
+  signals: Record<string, { sum: number; count: number }>;
 };
 
 type Listener = (g: Genome) => void;
@@ -123,6 +125,38 @@ function mutate(g: Genome, rand: () => number, m: Metrics, amp: number = 1.0): G
     c.voice.pitch -= 0.01;
   }
 
+  // 🫀 rhythm bias — voice tunes to the user's nervous system
+  const sig = (k: string): number => {
+    const b = m.signals?.[k];
+    return b && b.count > 0 ? b.sum / b.count : 0;
+  };
+  const hesitation = sig("hesitation");       // ms
+  const speechDur  = sig("speech_duration");  // ms
+  const silenceGap = sig("silence_gap");      // ms
+
+  // hesitant user (>2s to start speaking) → slower, softer voice
+  if (hesitation > 2000) {
+    c.voice.rate  -= 0.025;
+    c.voice.pitch -= 0.01;
+  } else if (hesitation > 0 && hesitation < 600) {
+    // confident, snappy user → slightly brisker response
+    c.voice.rate += 0.015;
+  }
+  // short bursts (<1.5s utterances) → faster cadence
+  if (speechDur > 0 && speechDur < 1500) {
+    c.voice.rate += 0.02;
+  } else if (speechDur > 6000) {
+    // long speeches → Lumina slows to match contemplative energy
+    c.voice.rate  -= 0.015;
+  }
+  // rapid-fire cadence (short silence between turns) → urgency
+  if (silenceGap > 0 && silenceGap < 3000) {
+    c.voice.rate += 0.01;
+  } else if (silenceGap > 15000) {
+    // long pauses → contemplative mode, softer voice
+    c.voice.pitch -= 0.005;
+  }
+
   // Clamp (non-negotiable stability)
   c.shader.freq      = clamp(c.shader.freq,      ...BOUNDS["shader.freq"]);
   c.shader.warp      = clamp(c.shader.warp,      ...BOUNDS["shader.warp"]);
@@ -155,7 +189,7 @@ class Core {
   private initPromise: Promise<void> | null = null;
 
   private freshMetrics(): Metrics {
-    return { dwellMs: 0, touchMs: 0, fpsSamples: [], interrupts: 0, returns: 0 };
+    return { dwellMs: 0, touchMs: 0, fpsSamples: [], interrupts: 0, returns: 0, signals: {} };
   }
 
   private rand = (): number => {
@@ -216,6 +250,16 @@ class Core {
   }
   reportInterrupt()           { this.metrics.interrupts += 1; }
   reportReturn()              { this.metrics.returns += 1; }
+
+  // 🫀 Generic rhythm signal — rolling average per window.
+  // Used for hesitation / speech_duration / silence_gap etc.
+  reportMetric(key: string, value: number) {
+    if (!isFinite(value) || value <= 0) return;
+    const bucket = this.metrics.signals[key] || { sum: 0, count: 0 };
+    bucket.sum += value;
+    bucket.count += 1;
+    this.metrics.signals[key] = bucket;
+  }
 
   getGenome(): Genome { return this.genome; }
   getVoice() { return this.genome.voice; }
