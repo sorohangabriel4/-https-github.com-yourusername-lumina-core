@@ -1003,6 +1003,86 @@ export default function LuminaCore() {
     }
   };
 
+  // 🌊 Streaming deep signal — consumes Server-Sent Events. Calls onChunk
+  // as words arrive and onMeta once with routing metadata. Returns the full
+  // accumulated reply on completion.
+  const callDeepSignalStream = async (
+    text: string,
+    onMeta: (meta: { intent?: string; model?: string }) => void,
+    onChunk: (chunk: string, full: string) => void
+  ): Promise<{ reply: string; intent?: string; model?: string }> => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+    try {
+      const recent = messages.slice(-8);
+      const res = await fetch(`${BACKEND_URL}/api/lumina/chat/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          session_id: sessionId,
+          message: text,
+          user_name: name,
+          memory,
+          history: recent,
+          rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
+          soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
+        }),
+      });
+      if (!res.ok || !res.body) throw new Error("stream unavailable");
+
+      const reader = (res.body as any).getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let full = "";
+      let intent: string | undefined;
+      let model: string | undefined;
+      let sawDone = false;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        // SSE lines are separated by \n\n
+        const events = buf.split("\n\n");
+        buf = events.pop() || "";
+        for (const evt of events) {
+          const line = evt.split("\n").find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          try {
+            const payload = JSON.parse(line.slice(6));
+            if (payload.type === "meta") {
+              intent = payload.intent;
+              model = payload.model;
+              onMeta({ intent, model });
+            } else if (payload.type === "chunk" && typeof payload.text === "string") {
+              full += payload.text;
+              onChunk(payload.text, full);
+            } else if (payload.type === "done") {
+              sawDone = true;
+            } else if (payload.type === "error") {
+              throw new Error(payload.message || "stream error");
+            }
+          } catch (e: any) {
+            if (e?.message && e.message !== "stream error") {
+              // JSON parse error — skip this event
+              continue;
+            }
+            throw e;
+          }
+        }
+      }
+      if (!sawDone && !full) throw new Error("empty stream");
+      return { reply: full, intent, model };
+    } finally {
+      clearTimeout(timeoutId);
+      if (abortRef.current === controller) abortRef.current = null;
+    }
+  };
+
   const send = async (override?: string) => {
     const raw = (override ?? input).trim();
     if (!raw || thinking) return;
@@ -1062,6 +1142,7 @@ export default function LuminaCore() {
     let intent: string | undefined;
     let model: string | undefined;
     let card: FinanceCard | undefined;
+    let streamedInline = false; // true if we already rendered the bubble via streaming
 
     // ⚡ Instant financial calculator — deterministic, zero latency, renders a card
     const calcResult = financeCalc(raw);
@@ -1071,25 +1152,70 @@ export default function LuminaCore() {
       intent = "money";
       model = "local/financeCalc";
       updateMemory("last_topic", "money");
-    } else {
+    } else if (premium) {
+      // 🌊 STREAMING PATH — words render as they arrive, TTS on first sentence
+      // Create a placeholder AI bubble that we update live
+      const placeholder = { role: "ai" as const, text: "", intent: undefined as string | undefined, model: undefined as string | undefined };
+      const streamInit = trimMessages([...nextAfterUser, placeholder]);
+      setMessages(streamInit);
+
+      let spokenPrefixLen = 0; // characters already sent to TTS
       try {
-        if (premium) {
-          const result = await callDeepSignal(raw);
-          response = result.reply;
-          intent = result.intent;
-          model = result.model;
-        } else {
-          const moneyReply = moneyBrain(raw);
-          if (moneyReply) {
-            response = moneyReply;
-            intent = "money";
-            model = "local/moneyBrain";
-          } else {
-            response = generateLocal(raw, name, saveName);
-            intent = "local";
+        const result = await callDeepSignalStream(
+          raw,
+          (meta) => {
+            intent = meta.intent; model = meta.model;
+            // 🌊 once routing arrives, the stream has started — hide the thinking bubble
+            setThinking(false);
+            setMessages((prev) => {
+              if (prev.length === 0) return prev;
+              const idx = prev.length - 1;
+              if (prev[idx].role !== "ai") return prev;
+              const next = [...prev];
+              next[idx] = { ...next[idx], intent: meta.intent, model: meta.model };
+              return next;
+            });
+          },
+          (_chunk, full) => {
+            setThinking(false);
+            // update the bubble text
+            setMessages((prev) => {
+              if (prev.length === 0) return prev;
+              const idx = prev.length - 1;
+              if (prev[idx].role !== "ai") return prev;
+              const next = [...prev];
+              next[idx] = { ...next[idx], text: full };
+              return next;
+            });
+            // 🗣 voice: start speaking on first complete sentence, continue as more arrive
+            if (voiceOn) {
+              // find the next sentence boundary after what we've already spoken
+              const tail = full.slice(spokenPrefixLen);
+              const m = tail.match(/^([\s\S]*?[.!?…])(\s|$)/);
+              if (m && m[1].trim().length > 2) {
+                queueSpeak(m[1]);
+                spokenPrefixLen += m[0].length;
+              }
+            }
           }
+        );
+        response = result.reply;
+        intent = result.intent ?? intent;
+        model = result.model ?? model;
+        streamedInline = true;
+        // speak any trailing text that didn't make a sentence boundary
+        if (voiceOn && response.length > spokenPrefixLen) {
+          const tail = response.slice(spokenPrefixLen).trim();
+          if (tail) queueSpeak(tail);
         }
       } catch (err: any) {
+        // Fallback — remove placeholder, fall back to local generator
+        setMessages((prev) => {
+          if (prev.length === 0) return prev;
+          const last = prev[prev.length - 1];
+          if (last.role === "ai" && !last.text) return prev.slice(0, -1);
+          return prev;
+        });
         const localFallback =
           moneyBrain(raw) || generateLocal(raw, name, saveName);
         intent = "local";
@@ -1099,18 +1225,41 @@ export default function LuminaCore() {
           response = `${localFallback}\n\n(connection lost — local layer answered)`;
         }
       }
+    } else {
+      // non-premium — keep existing local paths
+      try {
+        const moneyReply = moneyBrain(raw);
+        if (moneyReply) {
+          response = moneyReply;
+          intent = "money";
+          model = "local/moneyBrain";
+        } else {
+          response = generateLocal(raw, name, saveName);
+          intent = "local";
+        }
+      } catch {
+        response = generateLocal(raw, name, saveName);
+        intent = "local";
+      }
     }
 
     setThinking(false);
 
     const aiMsg = { role: "ai" as const, text: response, intent, model, card };
-    const finalMsgs = trimMessages([...nextAfterUser, aiMsg]);
+    const finalMsgs = streamedInline
+      ? (() => {
+          // placeholder already rendered; just overwrite last bubble with final form (keeps card if money path)
+          const base = [...messages, userMsg];
+          return trimMessages([...base, aiMsg]);
+        })()
+      : trimMessages([...nextAfterUser, aiMsg]);
     setMessages(finalMsgs);
     saveChat(finalMsgs);
 
     playTone();
     Vibration.vibrate(50);
-    if (voiceOn) speak(response);
+    // Only speak here if we didn't already stream-speak
+    if (voiceOn && !streamedInline) speak(response);
 
     // scroll happens via onContentSizeChange — no timer needed
 

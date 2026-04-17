@@ -313,6 +313,120 @@ async def lumina_chat(req: ChatRequest):
         raise HTTPException(status_code=500, detail=f"Signal lost: {str(e)}")
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🌊 STREAMING CHAT — server-side word-chunked SSE for "voice-mode AI" feel.
+# Same full-response call to the LLM (emergentintegrations has no native
+# streaming), but the response is emitted as SSE events so the UI can render
+# words as they arrive and TTS can start on the first complete sentence.
+# ═══════════════════════════════════════════════════════════════════════════
+
+from fastapi.responses import StreamingResponse
+import asyncio as _asyncio
+
+
+def _build_chat_setup(req: ChatRequest):
+    """Shared setup logic between sync and streaming chat endpoints."""
+    intent = req.force_intent or route_intent(req.message)
+    provider, model, system_prompt = MODEL_FOR_INTENT.get(
+        intent, MODEL_FOR_INTENT["creative"]
+    )
+    rhythm = (req.rhythm or "neutral").lower().strip()
+    if rhythm == "urgent":
+        system_prompt += (
+            " The user speaks quickly and decisively. Respond with the same energy:"
+            " one or two short sentences. No preamble. No hedging. Get to the point."
+        )
+    elif rhythm == "contemplative":
+        system_prompt += (
+            " The user speaks slowly and with pauses. Meet them there: let your"
+            " response breathe. Use a few considered sentences. Don't rush."
+        )
+    if req.soft_open:
+        system_prompt += (
+            " Begin this exchange softly. Don't be performative. No exclamation."
+            " Don't greet loudly. Don't ask how they're feeling. Just be present,"
+            " gentle, and let them set the tempo. Never reference previous sessions."
+        )
+    return intent, provider, model, system_prompt
+
+
+@api_router.post("/lumina/chat/stream")
+async def lumina_chat_stream(req: ChatRequest):
+    """Streaming variant — emits SSE events so words render as they arrive."""
+    if not EMERGENT_LLM_KEY:
+        raise HTTPException(status_code=500, detail="Deep Signal offline: key missing.")
+
+    intent, provider, model, system_prompt = _build_chat_setup(req)
+
+    async def event_stream():
+        import json as _json
+        try:
+            # meta event first so UI can tag the bubble with intent/model
+            yield f"data: {_json.dumps({'type': 'meta', 'intent': intent, 'model': f'{provider}/{model}', 'session_id': req.session_id})}\n\n".encode()
+
+            chat = LlmChat(
+                api_key=EMERGENT_LLM_KEY,
+                session_id=req.session_id,
+                system_message=system_prompt,
+            ).with_model(provider, model)
+
+            prefix = _build_context_prefix(req.user_name, req.memory)
+            brain = await _known_facts(req.session_id)
+            history_text = ""
+            if req.history:
+                tail = req.history[-8:]
+                lines = [f"{'User' if m.role == 'user' else 'Lumina'}: {m.text}" for m in tail]
+                history_text = "Recent exchange:\n" + "\n".join(lines) + "\n\n"
+
+            composed = f"{brain}{prefix}{history_text}User: {req.message}"
+            reply = await chat.send_message(UserMessage(text=composed))
+
+            # Persist the exchange (fire and forget)
+            try:
+                await db.lumina_messages.insert_one({
+                    "id": str(uuid.uuid4()),
+                    "session_id": req.session_id,
+                    "user_message": req.message,
+                    "ai_reply": reply,
+                    "intent": intent,
+                    "model": f"{provider}/{model}",
+                    "user_name": req.user_name,
+                    "memory": req.memory,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+            except Exception:
+                pass
+
+            # Chunk into natural word groups. Small pauses = organic typing feel.
+            words = reply.split(" ")
+            buf = []
+            group = 3
+            i = 0
+            while i < len(words):
+                take = min(group, len(words) - i)
+                piece = " ".join(words[i:i + take])
+                prefix_space = " " if i > 0 else ""
+                yield f"data: {_json.dumps({'type': 'chunk', 'text': prefix_space + piece})}\n\n".encode()
+                i += take
+                # Mild jitter so it feels human, not metronomic
+                await _asyncio.sleep(0.035 + (0.02 if piece.endswith(('.', '!', '?')) else 0))
+
+            yield f"data: {_json.dumps({'type': 'done'})}\n\n".encode()
+        except Exception as e:
+            logger.error(f"Stream error ({intent}): {e}")
+            yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n".encode()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",  # disable proxy buffering so words actually stream
+            "Connection": "keep-alive",
+        },
+    )
+
+
 @api_router.post("/lumina/memory")
 async def write_memory(m: MemoryWrite):
     await db.lumina_memory.update_one(
