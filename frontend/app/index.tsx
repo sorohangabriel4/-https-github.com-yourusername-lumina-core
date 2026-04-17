@@ -1116,21 +1116,25 @@ export default function LuminaCore() {
     sendRef.current = send;
   });
 
-  // ---------- voice input ----------
+  // ---------- voice input (environment-aware, like speak()) ----------
+  // Web → direct window.SpeechRecognition (bypasses @jamsch web shim bugs).
+  // Native → ExpoSpeechRecognitionModule via useSpeechRecognitionEvent.
+  const webRecRef = useRef<any>(null);
+
   useSpeechRecognitionEvent("start", () => {
-    setListening(true);
+    if (Platform.OS !== "web") setListening(true);
   });
   useSpeechRecognitionEvent("end", () => {
-    setListening(false);
+    if (Platform.OS !== "web") setListening(false);
   });
   useSpeechRecognitionEvent("result", (event: any) => {
+    if (Platform.OS === "web") return;
     const transcript: string = event?.results?.[0]?.transcript ?? "";
     const isFinal: boolean = Boolean(event?.isFinal);
     if (!transcript) return;
     if (isFinal) {
       setInterimText("");
       setInput("");
-      // auto-send captured voice
       sendRef.current?.(transcript);
     } else {
       setInterimText(transcript);
@@ -1138,13 +1142,32 @@ export default function LuminaCore() {
     }
   });
   useSpeechRecognitionEvent("error", (event: any) => {
+    if (Platform.OS === "web") return;
     setListening(false);
     setInterimText("");
-    // swallow "no-speech" / "aborted" quietly; surface others as a gentle AI msg
     const code = event?.error;
-    if (code && !["no-speech", "aborted", "not-allowed"].includes(code)) {
-      // non-blocking
+    if (code === "not-allowed" || code === "service-not-allowed") {
+      setMessages((prev) => {
+        const warn = {
+          role: "ai" as const,
+          text: "Microphone permission denied. Enable it in Settings to speak.",
+        };
+        const next = trimMessages([...prev, warn]);
+        saveChat(next);
+        return next;
+      });
+    } else if (code === "audio-capture") {
+      setMessages((prev) => {
+        const warn = {
+          role: "ai" as const,
+          text: "No microphone detected on this device.",
+        };
+        const next = trimMessages([...prev, warn]);
+        saveChat(next);
+        return next;
+      });
     }
+    // swallow no-speech / aborted silently
   });
 
   // pulse mic while listening
@@ -1180,8 +1203,103 @@ export default function LuminaCore() {
       if (isSpeakingRef.current) {
         try { EvolutionCore.reportInterrupt(); } catch {}
       }
-      // silence any current Lumina voice first
-      Speech.stop();
+      // silence any current Lumina voice first (cross-platform)
+      _cancelSynth();
+
+      // 🌐 WEB PATH — direct Web Speech API (bypasses @jamsch web shim bugs)
+      if (Platform.OS === "web") {
+        const w: any = typeof window !== "undefined" ? window : null;
+        const SR = w && (w.SpeechRecognition || w.webkitSpeechRecognition);
+        if (!w || !SR) {
+          setMessages((prev) => {
+            const warn = {
+              role: "ai" as const,
+              text: "Voice input not supported in this browser. Try Chrome or Edge.",
+            };
+            const next = trimMessages([...prev, warn]);
+            saveChat(next);
+            return next;
+          });
+          return;
+        }
+        try {
+          // tear down any stale instance
+          if (webRecRef.current) {
+            try { webRecRef.current.abort(); } catch {}
+            webRecRef.current = null;
+          }
+          const r = new SR();
+          r.lang = "en-US";
+          r.interimResults = true;
+          r.continuous = false;
+          r.maxAlternatives = 1;
+          r.onstart = () => { setListening(true); };
+          r.onend = () => {
+            setListening(false);
+            setInterimText("");
+            webRecRef.current = null;
+          };
+          r.onerror = (e: any) => {
+            setListening(false);
+            setInterimText("");
+            webRecRef.current = null;
+            const code = e?.error;
+            if (code === "not-allowed" || code === "service-not-allowed") {
+              setMessages((prev) => {
+                const warn = {
+                  role: "ai" as const,
+                  text: "Microphone permission denied. Click the lock icon in your browser bar and allow mic access.",
+                };
+                const next = trimMessages([...prev, warn]);
+                saveChat(next);
+                return next;
+              });
+            } else if (code === "audio-capture") {
+              setMessages((prev) => {
+                const warn = {
+                  role: "ai" as const,
+                  text: "No microphone detected. Check your device audio input.",
+                };
+                const next = trimMessages([...prev, warn]);
+                saveChat(next);
+                return next;
+              });
+            }
+          };
+          r.onresult = (e: any) => {
+            const res = e?.results;
+            if (!res || !res.length) return;
+            const last = res[res.length - 1];
+            const transcript: string = last?.[0]?.transcript ?? "";
+            const isFinal: boolean = Boolean(last?.isFinal);
+            if (!transcript) return;
+            if (isFinal) {
+              setInterimText("");
+              setInput("");
+              sendRef.current?.(transcript);
+            } else {
+              setInterimText(transcript);
+              setInput(transcript);
+            }
+          };
+          webRecRef.current = r;
+          r.start();
+        } catch (err) {
+          setListening(false);
+          setMessages((prev) => {
+            const warn = {
+              role: "ai" as const,
+              text: "Could not start microphone. Try reloading the page.",
+            };
+            const next = trimMessages([...prev, warn]);
+            saveChat(next);
+            return next;
+          });
+        }
+        return;
+      }
+
+      // 📱 NATIVE PATH — Expo module
       const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!perm.granted) {
         setMessages((prev) => {
@@ -1189,7 +1307,7 @@ export default function LuminaCore() {
             role: "ai" as const,
             text: "Microphone denied. Grant access to speak.",
           };
-          const next = [...prev, warn];
+          const next = trimMessages([...prev, warn]);
           saveChat(next);
           return next;
         });
@@ -1207,6 +1325,16 @@ export default function LuminaCore() {
   };
 
   const stopListening = () => {
+    if (Platform.OS === "web") {
+      try {
+        const r = webRecRef.current;
+        if (r) {
+          try { r.stop(); } catch {}
+        }
+      } catch {}
+      setListening(false);
+      return;
+    }
     try {
       ExpoSpeechRecognitionModule.stop();
     } catch {}
