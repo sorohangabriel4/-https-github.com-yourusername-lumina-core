@@ -233,6 +233,59 @@ function moneyBrain(text: string): string | null {
   return "Money is energy. Direct it wisely.";
 }
 
+// ---------- 🧠 OFFLINE BRAIN — local fact extractor ----------
+// Pure regex: zero latency, zero API cost, works offline.
+// Returns array of {key, value} facts. Each extraction reinforces on the backend.
+
+type Fact = { key: string; value: string };
+
+function extractFacts(text: string): Fact[] {
+  const out: Fact[] = [];
+  const s = text.trim();
+
+  // likes / loves
+  const likes = s.match(/\bi\s+(?:like|love|enjoy|prefer)\s+([a-zA-Z][a-zA-Z0-9 \-']{1,40})/i);
+  if (likes) out.push({ key: "likes", value: likes[1].trim().replace(/[.!?].*$/, "") });
+
+  // hates / dislikes
+  const hates = s.match(/\bi\s+(?:hate|dislike|can'?t stand)\s+([a-zA-Z][a-zA-Z0-9 \-']{1,40})/i);
+  if (hates) out.push({ key: "dislikes", value: hates[1].trim().replace(/[.!?].*$/, "") });
+
+  // work / profession
+  const work = s.match(/\bi\s+(?:work|am working)\s+(?:as|in)\s+(?:an?\s+)?([a-zA-Z][a-zA-Z0-9 \-']{1,40})/i);
+  if (work) out.push({ key: "works_as", value: work[1].trim().replace(/[.!?].*$/, "") });
+
+  const profession = s.match(/\bi'?m\s+(?:an?\s+)?(designer|developer|engineer|writer|artist|teacher|student|founder|musician|trader|investor|doctor|nurse|lawyer)\b/i);
+  if (profession) out.push({ key: "role", value: profession[1].toLowerCase() });
+
+  // location
+  const lives = s.match(/\bi\s+(?:live|am)\s+in\s+([A-Z][a-zA-Z \-]{1,40})/);
+  if (lives) out.push({ key: "lives_in", value: lives[1].trim().replace(/[.!?].*$/, "") });
+
+  // age
+  const age = s.match(/\bi'?m\s+(\d{2})\s*(?:years old|yrs old|y\/o)?/i);
+  if (age && parseInt(age[1]) >= 13 && parseInt(age[1]) <= 99) {
+    out.push({ key: "age", value: age[1] });
+  }
+
+  // goal / dream
+  const goal = s.match(/\bi\s+want\s+to\s+([a-zA-Z][a-zA-Z0-9 \-']{3,60})/i);
+  if (goal) out.push({ key: "wants_to", value: goal[1].trim().replace(/[.!?].*$/, "") });
+
+  const dream = s.match(/\bmy\s+(?:dream|goal)\s+is\s+(?:to\s+)?([a-zA-Z][a-zA-Z0-9 \-']{3,60})/i);
+  if (dream) out.push({ key: "dream", value: dream[1].trim().replace(/[.!?].*$/, "") });
+
+  // fears
+  const fear = s.match(/\bi'?m\s+(?:afraid|scared|terrified)\s+of\s+([a-zA-Z][a-zA-Z0-9 \-']{2,40})/i);
+  if (fear) out.push({ key: "fears", value: fear[1].trim().replace(/[.!?].*$/, "") });
+
+  // relationships
+  const rel = s.match(/\bmy\s+(wife|husband|girlfriend|boyfriend|partner|mom|dad|sister|brother|son|daughter)\s+(?:is|named?)\s+([A-Z][a-zA-Z]{1,20})/i);
+  if (rel) out.push({ key: rel[1].toLowerCase(), value: rel[2] });
+
+  return out;
+}
+
 // continuity — greeting tuned to how long since last seen
 function returnGreeting(gapMs: number, name: string | null): string {
   const min = gapMs / 60000;
@@ -850,6 +903,31 @@ export default function LuminaCore() {
     const nameMatch = raw.match(/my name is\s+([a-z][a-z '-]{0,40})/i);
     if (nameMatch) {
       saveName(nameMatch[1].trim());
+    }
+
+    // 🧠 OFFLINE BRAIN — extract facts, save locally, sync to backend (fire-and-forget)
+    const newFacts = extractFacts(raw);
+    if (newFacts.length > 0) {
+      try {
+        const localBrainStr = await AsyncStorage.getItem("lumina_brain");
+        const localBrain: Record<string, string> = localBrainStr
+          ? JSON.parse(localBrainStr)
+          : {};
+        for (const f of newFacts) {
+          localBrain[f.key] = f.value;
+        }
+        await AsyncStorage.setItem("lumina_brain", JSON.stringify(localBrain));
+      } catch {}
+      // sync to backend (don't block the reply)
+      Promise.all(
+        newFacts.map((f) =>
+          fetch(`${BACKEND_URL}/api/lumina/facts`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: sessionId, ...f }),
+          }).catch(() => {})
+        )
+      );
     }
 
     setThinking(true);

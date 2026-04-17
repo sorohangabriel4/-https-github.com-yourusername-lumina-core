@@ -37,7 +37,56 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v11 — Omega Ritual Layer 🧬
+## v12 — Offline Brain 🧠
+Lumina now remembers you across sessions. Two-layer brain: local (AsyncStorage, offline-capable) + cloud (MongoDB, reinforcement-scored).
+
+**Backend — `lumina_facts` collection:**
+- `POST /api/lumina/facts` — upsert `{key, value}` per session_id. Reinforcement counter increments on matching value; overwrites on new value.
+- `GET /api/lumina/facts/{session_id}` — returns facts sorted by `reinforced_count DESC, last_seen DESC`.
+- `DELETE /api/lumina/facts/{session_id}/{key}` — forget.
+- `_known_facts(session_id)` helper — reads top 12 facts, formats into system prompt prefix:
+  ```
+  Known about the user (gathered across sessions, address them with awareness
+  of this, but do not recite it):
+  - works as: designer
+  - lives in: Berlin
+  - likes: late night coding
+  - dream: build something that feels alive
+  ```
+- Injected into **every** Omega Router LLM call (creative / code / math / money / fast) → all brains get the same memory.
+
+**Frontend — regex-based local extractor (`extractFacts`):**
+Zero-latency, zero-API, works offline. Captures 10 fact types:
+| Pattern                              | key         | example value             |
+|--------------------------------------|-------------|---------------------------|
+| `I like/love/enjoy X`                | likes       | "late night coding"       |
+| `I hate/dislike X`                   | dislikes    | "slow morning calls"      |
+| `I work as/in X`                     | works_as    | "designer"                |
+| `I'm a/an {profession}`              | role        | "developer"               |
+| `I live/am in X`                     | lives_in    | "Berlin"                  |
+| `I'm N years old`                    | age         | "28"                      |
+| `I want to X`                        | wants_to    | "ship by friday"          |
+| `my dream/goal is X`                 | dream       | "build something alive"   |
+| `I'm afraid/scared of X`             | fears       | "public speaking"         |
+| `my wife/partner/mom/brother is X`   | partner/mom/etc | "Sara"                |
+
+**Flow after every user message** (in `send`):
+1. Extract facts locally (regex, ~1ms)
+2. Merge into AsyncStorage `lumina_brain` (local, works offline)
+3. Fire-and-forget POST to backend per fact (doesn't block reply)
+4. Next LLM call → `_known_facts()` injects them into system prompt
+
+**Verified live end-to-end:**
+Message 1: *"my name is Gabriel and I work as a designer in Berlin"* →
+  - Extracts `works_as=designer`, `lives_in=Berlin` + saves name
+  - Lumina replies: *"I know. Welcome back, Gabriel."*
+
+Message 2: *"what do you remember about me?"* →
+  - Claude (with `_known_facts()` in system prompt) replies: *"I remember you're a designer in Berlin. That's all I've gathered so far. What else would you like me to know?"*
+
+**Result:** drifting personality per user. Each session Lumina knows more. The system prompt literally expands with what you've shared. **No cloud dependency for extraction** (regex runs on device). **Cloud brain** mirrors for cross-device continuity + LLM access.
+
+**Architecture note:** facts are scoped per `session_id` (the app's persisted random UUID). If a user clears localStorage the brain is reset — same behavior as the chat history. Server-side data remains until explicitly deleted via the DELETE endpoint.
 Payment stopped being a "purchase". Now it's a **state transition**. 4 layers shipped:
 
 **1. Gradual unlock ritual (replaces instant flip):**

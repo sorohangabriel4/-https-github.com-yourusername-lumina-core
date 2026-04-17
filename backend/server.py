@@ -204,6 +204,29 @@ def _build_context_prefix(user_name: Optional[str], memory: Optional[dict]) -> s
     return (" ".join(bits) + "\n\n") if bits else ""
 
 
+async def _known_facts(lumina_session_id: str) -> str:
+    """Top facts about the user — injected into LLM system prompt for personality drift."""
+    if not lumina_session_id:
+        return ""
+    rows = await db.lumina_facts.find(
+        {"session_id": lumina_session_id}, {"_id": 0}
+    ).sort([("reinforced_count", -1), ("last_seen", -1)]).to_list(12)
+    if not rows:
+        return ""
+    lines = []
+    for r in rows:
+        k = r.get("key", "").replace("_", " ")
+        v = r.get("value", "")
+        if k and v:
+            lines.append(f"- {k}: {v}")
+    if not lines:
+        return ""
+    return (
+        "Known about the user (gathered across sessions, address them with awareness "
+        "of this, but do not recite it):\n" + "\n".join(lines) + "\n\n"
+    )
+
+
 @api_router.post("/lumina/chat", response_model=ChatResponse)
 async def lumina_chat(req: ChatRequest):
     """Deep Signal — Omega Router picks the best brain per intent."""
@@ -223,6 +246,7 @@ async def lumina_chat(req: ChatRequest):
         ).with_model(provider, model)
 
         prefix = _build_context_prefix(req.user_name, req.memory)
+        brain = await _known_facts(req.session_id)
 
         history_text = ""
         if req.history:
@@ -233,7 +257,7 @@ async def lumina_chat(req: ChatRequest):
                 lines.append(f"{who}: {m.text}")
             history_text = "Recent exchange:\n" + "\n".join(lines) + "\n\n"
 
-        composed = f"{prefix}{history_text}User: {req.message}"
+        composed = f"{brain}{prefix}{history_text}User: {req.message}"
         user_message = UserMessage(text=composed)
         reply = await chat.send_message(user_message)
 
@@ -496,6 +520,65 @@ async def get_events(session_id: str, limit: int = 100):
         {"session_id": session_id}, {"_id": 0}
     ).sort("timestamp", -1).to_list(limit)
     return {"events": list(reversed(rows))}
+
+
+# ===== 🧠 OFFLINE BRAIN — persistent facts =====
+class FactWrite(BaseModel):
+    session_id: str
+    key: str                   # e.g. "likes_coffee", "works_as", "lives_in"
+    value: str                 # e.g. "yes", "designer", "Berlin"
+    source: Optional[str] = "user_msg"
+
+
+@api_router.post("/lumina/facts")
+async def write_fact(f: FactWrite):
+    """Upsert a fact. Reinforces count if same key exists."""
+    key = f.key.strip().lower().replace(" ", "_")[:60]
+    value = f.value.strip()[:200]
+    if not key or not value:
+        return {"ok": False, "reason": "empty"}
+
+    now = datetime.now(timezone.utc).isoformat()
+    existing = await db.lumina_facts.find_one(
+        {"session_id": f.session_id, "key": key}, {"_id": 0}
+    )
+    if existing:
+        # reinforce if value matches, overwrite if different
+        same = existing.get("value", "").lower() == value.lower()
+        await db.lumina_facts.update_one(
+            {"session_id": f.session_id, "key": key},
+            {"$set": {
+                "value": value if not same else existing["value"],
+                "last_seen": now,
+                "source": f.source,
+            }, "$inc": {"reinforced_count": 1 if same else 0}},
+        )
+    else:
+        await db.lumina_facts.insert_one({
+            "id": str(uuid.uuid4()),
+            "session_id": f.session_id,
+            "key": key,
+            "value": value,
+            "reinforced_count": 1,
+            "first_seen": now,
+            "last_seen": now,
+            "source": f.source,
+        })
+    return {"ok": True, "key": key, "value": value}
+
+
+@api_router.get("/lumina/facts/{session_id}")
+async def read_facts(session_id: str):
+    rows = await db.lumina_facts.find(
+        {"session_id": session_id}, {"_id": 0}
+    ).sort([("reinforced_count", -1), ("last_seen", -1)]).to_list(200)
+    return {"facts": rows, "count": len(rows)}
+
+
+@api_router.delete("/lumina/facts/{session_id}/{key}")
+async def forget_fact(session_id: str, key: str):
+    r = await db.lumina_facts.delete_one({"session_id": session_id, "key": key.lower()})
+    return {"ok": True, "deleted": r.deleted_count}
 
 
 app.include_router(api_router)
