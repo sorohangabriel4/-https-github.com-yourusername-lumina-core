@@ -16,6 +16,7 @@ Lumina is an **emergent-intelligence companion** composed of five interlocking n
 | 🧬 Rhythm | one session | `EvolutionCore` metrics + tick |
 | 🌙 Mood | hours to days | `MoodCore` trace + 24h half-life decay |
 | 🧠 Body | weeks to months | `EvolutionCore` genome lineage |
+| 🗝 Persona | permanent, evolving | `lumina_personas` collection — LLM-distilled identity model |
 | 🗣 Voice | every utterance | rhythm/soft_open → LLM system prompt |
 | 🎨 Field | 60fps, always | WebGL shader with 11 live uniforms |
 

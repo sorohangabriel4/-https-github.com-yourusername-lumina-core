@@ -1261,6 +1261,21 @@ export default function LuminaCore() {
     // Only speak here if we didn't already stream-speak
     if (voiceOn && !streamedInline) speak(response);
 
+    // 🧠 Memory synthesis — every ~6 exchanges, distill a persona so future
+    // replies become increasingly specific to *this* user. Fire-and-forget.
+    const totalExchanges = Math.floor(finalMsgs.length / 2);
+    if (premium && totalExchanges > 0 && totalExchanges % 6 === 0) {
+      (async () => {
+        try {
+          await fetch(`${BACKEND_URL}/api/lumina/synthesize`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: sessionId, force: false }),
+          });
+        } catch {}
+      })();
+    }
+
     // scroll happens via onContentSizeChange — no timer needed
 
     if (shouldSuggestPremium) {
