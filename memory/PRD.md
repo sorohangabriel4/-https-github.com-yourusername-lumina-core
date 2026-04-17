@@ -37,7 +37,30 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v6 — Money Intelligence 💰
+## v7 — Money Result Cards 📊
+Finance calculations now render as **inline visual cards** inside AI bubbles — chat-first trading aesthetic, no dashboards, no menus.
+
+**`FinanceCardView` component** (in-bubble, only appears for financeCalc responses):
+- Bordered cyan/green glow frame (green = positive, red = negative)
+- Big neon headline (the money number, 28pt monospace with glow)
+- Subtitle breakdown (margin %, rev/cost, start → end)
+- **Live sparkline** — custom React Native bar chart (no external dep) rendering compound growth year-by-year or growth before/after
+- Lumina framing line in italics at the bottom
+
+**`financeCalc` refactored** to return `{ text, card: FinanceCard }` where `FinanceCard` carries `{ kind, headline, sub, note, positive, chart }`. Text still used for TTS. Card rendered when present.
+
+**Kinds:** `compound` · `profit` · `growth` · `roi` · `percent`
+
+Each card is green when positive, red when negative — at-a-glance trading-style feedback.
+
+**Verified live:** *"invest $1000 at 10% for 5 years"* renders the compound card with a ramping sparkline showing monthly-compounded value at each year → $1,645 final. *"sell for $5000 cost $3000"* renders PROFIT card. *"from $200 to $350"* renders GROWTH card with +75.0% headline and sparkline bar.
+
+**Architecture locked (as per user spec):**
+- Chat-first UX — no menus, no full trading screens
+- Multi-AI router (Claude/GPT/Gemini) — flexible, not locked to one model
+- Instant local math + card render — zero API latency for calculations
+- Voice in/out preserved
+- Forever Mode continuity preserved
 Lumina now understands, calculates, and speaks about money — without ever calling an API for pure math.
 
 **Frontend — instant local financial calculator** (`financeCalc`) — zero latency, deterministic, runs BEFORE any LLM:
