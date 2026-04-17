@@ -61,34 +61,46 @@ const hashToSeed = (h: string): number => {
   return isNaN(n) ? 123456 : n % 233280 || 1;
 };
 
-// ── Scoring (no magic — just measurable signals) ──────────────────────
+// ── Scoring (no magic — just measurable signals, window-normalized) ──
+// Balanced so that a steady idle state gives a ~0.5 baseline that can be
+// beaten by small positive deltas (activity, fps stability). Returns acts
+// as a positive bonus only, never as a penalty on absence.
 function evaluate(m: Metrics): number {
-  const windowSec = Math.max(1, m.dwellMs / 1000);
+  const windowSec = Math.max(0.1, m.dwellMs / 1000);
   const fpsAvg = m.fpsSamples.length
     ? m.fpsSamples.reduce((a, b) => a + b, 0) / m.fpsSamples.length
     : 60;
-  // FPS penalty: <45fps pulls score down hard (stability guard)
-  const fpsHealth = clamp((fpsAvg - 30) / 30, 0, 1); // 30→0, 60→1
-  const engagement = clamp(m.touchMs / (windowSec * 1000), 0, 1);
-  const dwell = clamp(windowSec / 60, 0, 1); // 60s window = full credit
-  const interrupts = clamp(m.interrupts / 3, 0, 1); // 3+ interrupts = full penalty
-  const returns = clamp(m.returns / 2, 0, 1);
+  // FPS health — 30fps → 0, 60fps → 1 (stability guard)
+  const fpsHealth = clamp((fpsAvg - 30) / 30, 0, 1);
+
+  // Presence — did the user stay for most of the window?
+  // Full credit after ~5s of the 7s window.
+  const presence = clamp(windowSec / 5, 0, 1);
+
+  // Activity — any interaction pulse during the window
+  const activity = clamp(m.touchMs / 3000, 0, 1);
+
+  // Returns — additive bonus, never a penalty
+  const returnsBonus = clamp(m.returns, 0, 1) * 0.10;
+
+  // Interrupts — real penalty signal (voice friction)
+  const interrupts = clamp(m.interrupts / 2, 0, 1);
 
   return (
-    dwell        * 0.35 +
-    engagement   * 0.30 +
-    returns      * 0.15 +
-    fpsHealth    * 0.25 -
-    interrupts   * 0.40
+    presence   * 0.30 +
+    activity   * 0.25 +
+    fpsHealth  * 0.35 +
+    returnsBonus -
+    interrupts * 0.30
   );
 }
 
-// ── Mutation (tiny, bounded, bias-aware) ──────────────────────────────
-function mutate(g: Genome, rand: () => number, m: Metrics): Genome {
+// ── Mutation (tiny, bounded, bias-aware; cold-start amplified) ────────
+function mutate(g: Genome, rand: () => number, m: Metrics, amp: number = 1.0): Genome {
   const c = clone(g);
-  const j = (amp: number) => (rand() - 0.5) * amp;
+  const j = (base: number) => (rand() - 0.5) * base * amp;
 
-  // Base jitter
+  // Base jitter (×amp during cold start for visible early divergence)
   c.shader.freq  += j(0.15);
   c.shader.warp  += j(0.20);
   c.shader.noise += j(0.03);
@@ -165,10 +177,12 @@ class Core {
           if (parsed?.genome) {
             this.genome = parsed.genome;
             this.baseline = clone(parsed.genome);
-            this.baselineScore = typeof parsed.score === "number" ? parsed.score : 0;
+            // Always re-establish baseline score on reload so scoring-formula
+            // changes don't leave the app stuck comparing to a stale number.
+            this.baselineScore = 0;
             this.history = Array.isArray(parsed.history) ? parsed.history.slice(-50) : [];
             this.generation = typeof parsed.generation === "number" ? parsed.generation : 0;
-            this.pendingCandidate = false; // loaded baseline, not a trial
+            this.pendingCandidate = false; // first tick re-seeds baseline under current formula
           }
         }
       } catch {
@@ -207,11 +221,14 @@ class Core {
   getVoice() { return this.genome.voice; }
 
   // ── Scheduler ──────────────────────────────────────────────────────
-  start(intervalMs: number = 15000) {
+  start(intervalMs: number = 7000) {
     this.intervalMs = intervalMs;
     if (this.started) return;
     this.started = true;
     this.paused = false;
+    // ⚡ warm-up tick — establish baseline fast (3s) so lineage starts
+    // visibly climbing within the first ~10s instead of waiting a full window.
+    setTimeout(() => { if (!this.paused && this.started) this.tick(); }, 3000);
     this.timer = setInterval(() => {
       if (!this.paused) this.tick();
     }, intervalMs);
@@ -280,8 +297,11 @@ class Core {
       this.checkpoint(score);
     }
 
-    // Generate new candidate for next window
-    const candidate = mutate(this.baseline, this.rand, this.metrics);
+    // Generate new candidate for next window.
+    // Cold-start amplification: first 5 accepted generations get 2.5× mutation
+    // amplitude so the lineage visibly diverges in the first minute of use.
+    const coldAmp = this.generation < 5 ? 2.5 : 1.0;
+    const candidate = mutate(this.baseline, this.rand, this.metrics, coldAmp);
     this.genome = candidate;
     this.pendingCandidate = true;
     this.notify();

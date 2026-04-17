@@ -539,7 +539,7 @@ export default function LuminaCore() {
         if (ah) {
           setActivationHash(ah);
           // 🧬 premium user — evolve under their ritual seed
-          try { await EvolutionCore.init(ah); EvolutionCore.start(15000); } catch {}
+          try { await EvolutionCore.init(ah); EvolutionCore.start(7000); } catch {}
         } else {
           // 🧬 free user — still evolve, under a stable anonymous seed
           // so the field tunes to them across sessions even before payment.
@@ -548,7 +548,7 @@ export default function LuminaCore() {
             anon = uid();
             await AsyncStorage.setItem("anonymous_id", anon);
           }
-          try { await EvolutionCore.init(anon); EvolutionCore.start(15000); } catch {}
+          try { await EvolutionCore.init(anon); EvolutionCore.start(7000); } catch {}
         }
 
         let s = sid;
@@ -567,7 +567,7 @@ export default function LuminaCore() {
               if (ud.activation_hash) {
                 await AsyncStorage.setItem("activation_hash", ud.activation_hash);
                 setActivationHash(ud.activation_hash);
-                try { await EvolutionCore.init(ud.activation_hash); EvolutionCore.start(15000); } catch {}
+                try { await EvolutionCore.init(ud.activation_hash); EvolutionCore.start(7000); } catch {}
               }
             }
           } catch {}

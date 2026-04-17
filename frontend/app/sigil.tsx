@@ -241,7 +241,7 @@ export default function SigilField() {
       setHash(h);
       await EvolutionCore.init(h);
       EvolutionCore.reportReturn();
-      EvolutionCore.start(15000); // idempotent — singleton guard inside
+      EvolutionCore.start(7000); // idempotent — singleton guard inside
     })();
     dwellStartRef.current = Date.now();
     return () => {
@@ -253,15 +253,21 @@ export default function SigilField() {
     };
   }, []);
 
-  // ── HUD poll — updates gen + score every 2s (proof of life) ─────────
+  // ── HUD poll + continuous dwell pulse ──────────────────────────────
   useEffect(() => {
     if (!hash) return;
-    const id = setInterval(() => {
+    const hudId = setInterval(() => {
       const s = EvolutionCore.snapshot();
       setGen(s.generation);
       setScore(s.baselineScore);
-    }, 2000);
-    return () => clearInterval(id);
+    }, 1000);
+    // Report 1s of dwell every 1s — otherwise the score formula
+    // never receives dwell signal until the user leaves /sigil.
+    const dwellId = setInterval(() => EvolutionCore.reportDwell(1000), 1000);
+    return () => {
+      clearInterval(hudId);
+      clearInterval(dwellId);
+    };
   }, [hash]);
 
   // ── Push genome → shader whenever it evolves ────────────────────────
