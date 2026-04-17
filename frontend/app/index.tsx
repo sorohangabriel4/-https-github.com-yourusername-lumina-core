@@ -1208,6 +1208,13 @@ export default function LuminaCore() {
 
       // 🌐 WEB PATH — direct Web Speech API (bypasses @jamsch web shim bugs)
       if (Platform.OS === "web") {
+        // 🔁 Safari double-start shield + 🧊 zombie instance reset
+        if (listening || webRecRef.current) {
+          try { webRecRef.current?.abort?.(); } catch {}
+          webRecRef.current = null;
+          setListening(false);
+        }
+
         const w: any = typeof window !== "undefined" ? window : null;
         const SR = w && (w.SpeechRecognition || w.webkitSpeechRecognition);
         if (!w || !SR) {
@@ -1223,23 +1230,42 @@ export default function LuminaCore() {
           return;
         }
         try {
-          // tear down any stale instance
-          if (webRecRef.current) {
-            try { webRecRef.current.abort(); } catch {}
-            webRecRef.current = null;
-          }
           const r = new SR();
           r.lang = "en-US";
           r.interimResults = true;
-          r.continuous = false;
+          r.continuous = false; // Safari behaves better without continuous
           r.maxAlternatives = 1;
+
+          // 🎭 Silent-mic watchdog — if no result fires in 4s, stop + warn.
+          // Some Chrome profiles return "allowed" but emit zero results.
+          let heardSomething = false;
+          let watchdog: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+            if (heardSomething) return;
+            try { r.stop(); } catch {}
+            setMessages((prev) => {
+              const warn = {
+                role: "ai" as const,
+                text: "No speech detected. Try speaking louder or check your mic.",
+              };
+              const next = trimMessages([...prev, warn]);
+              saveChat(next);
+              return next;
+            });
+          }, 4000);
+          const clearWatch = () => {
+            if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+          };
+
           r.onstart = () => { setListening(true); };
           r.onend = () => {
+            clearWatch();
             setListening(false);
             setInterimText("");
+            // 🧊 hard-reset — release the instance so next start is clean
             webRecRef.current = null;
           };
           r.onerror = (e: any) => {
+            clearWatch();
             setListening(false);
             setInterimText("");
             webRecRef.current = null;
@@ -1266,26 +1292,38 @@ export default function LuminaCore() {
               });
             }
           };
+          // 🔥 interim whispering — iterate ALL pending results from resultIndex
+          // so multi-chunk utterances stream correctly (not just last fragment)
           r.onresult = (e: any) => {
-            const res = e?.results;
-            if (!res || !res.length) return;
-            const last = res[res.length - 1];
-            const transcript: string = last?.[0]?.transcript ?? "";
-            const isFinal: boolean = Boolean(last?.isFinal);
-            if (!transcript) return;
-            if (isFinal) {
+            heardSomething = true;
+            clearWatch();
+            let interim = "";
+            let finalText = "";
+            const results = e?.results;
+            if (!results) return;
+            for (let i = e.resultIndex ?? 0; i < results.length; i++) {
+              const res = results[i];
+              const transcript = res?.[0]?.transcript ?? "";
+              if (!transcript) continue;
+              if (res.isFinal) finalText += transcript;
+              else interim += transcript;
+            }
+            if (interim) {
+              // 👻 ghost text — Lumina leans forward while you're speaking
+              setInterimText(interim);
+              setInput(interim);
+            }
+            if (finalText) {
               setInterimText("");
               setInput("");
-              sendRef.current?.(transcript);
-            } else {
-              setInterimText(transcript);
-              setInput(transcript);
+              sendRef.current?.(finalText.trim());
             }
           };
           webRecRef.current = r;
           r.start();
         } catch (err) {
           setListening(false);
+          webRecRef.current = null;
           setMessages((prev) => {
             const warn = {
               role: "ai" as const,
