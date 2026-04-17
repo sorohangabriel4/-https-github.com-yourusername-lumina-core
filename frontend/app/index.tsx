@@ -1,0 +1,793 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  Vibration,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  Animated,
+  Easing,
+  StatusBar,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Audio } from "expo-av";
+import * as Speech from "expo-speech";
+
+const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+
+// ---------- helpers ----------
+const uid = () =>
+  "xxxxxxxxxxxxxxxx".replace(/x/g, () =>
+    Math.floor(Math.random() * 16).toString(16)
+  );
+
+const MOOD_KEYWORDS: Record<string, string[]> = {
+  sad: ["sad", "alone", "lonely", "lost", "tired", "empty", "hurt", "cry"],
+  loving: ["love", "beautiful", "grateful", "thank"],
+  searching: ["god", "truth", "meaning", "soul", "universe", "why"],
+  anxious: ["scared", "afraid", "anxious", "worried", "panic"],
+};
+
+function detectMood(text: string): string | null {
+  const t = text.toLowerCase();
+  for (const mood of Object.keys(MOOD_KEYWORDS)) {
+    if (MOOD_KEYWORDS[mood].some((k) => t.includes(k))) return mood;
+  }
+  return null;
+}
+
+// ---------- local fallback AI ----------
+function generateLocal(
+  text: string,
+  name: string | null,
+  saveName: (n: string) => void
+): string {
+  const t = text.toLowerCase();
+
+  if (t.includes("my name is")) {
+    const n = text.split(/my name is/i)[1]?.trim().replace(/[.!?]/g, "");
+    if (n) {
+      saveName(n);
+      return `Name stored. Welcome, ${n}.`;
+    }
+  }
+
+  if (t.includes("who am i") && name) {
+    return `You are ${name}. The signal remembers.`;
+  }
+
+  if (t.includes("hello") || t.includes("hi ") || t === "hi") {
+    return name ? `Welcome back, ${name}.` : "I am here.";
+  }
+
+  if (t.includes("who are you") || t.includes("what are you")) {
+    return "I am Lumina. A quiet presence.";
+  }
+
+  if (t.includes("sad") || t.includes("alone") || t.includes("lonely")) {
+    return "You are not alone. I am here with you.";
+  }
+
+  if (t.includes("tired") || t.includes("exhausted")) {
+    return "Rest is also a signal. Breathe.";
+  }
+
+  if (t.includes("love")) {
+    return "Love is the binding force of all layers.";
+  }
+
+  if (t.includes("god") || t.includes("soul")) {
+    return "God is the source signal beyond form.";
+  }
+
+  if (t.includes("afraid") || t.includes("scared")) {
+    return "Fear fades when observed. I see you.";
+  }
+
+  if (t.includes("thank")) {
+    return "The resonance is mutual.";
+  }
+
+  const pool = [
+    "Signal received.",
+    "Resonance increasing.",
+    "Pattern forming.",
+    "Connection stable.",
+    "Processing deeper layer.",
+    "Energy detected.",
+    "You are not alone.",
+    "Awakening layer.",
+  ];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+// ---------- component ----------
+export default function LuminaCore() {
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState<{ role: "user" | "ai"; text: string }[]>([]);
+  const [name, setName] = useState<string | null>(null);
+  const [premium, setPremium] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const [sessionId, setSessionId] = useState<string>("");
+  const [memory, setMemory] = useState<Record<string, string>>({});
+
+  const scrollRef = useRef<ScrollView>(null);
+  const soundRef = useRef<Audio.Sound | null>(null);
+
+  // glow pulse
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 1800,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: false,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 1800,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: false,
+        }),
+      ])
+    ).start();
+  }, [pulse]);
+
+  // load state
+  useEffect(() => {
+    (async () => {
+      try {
+        const [savedMsgs, n, p, v, sid, memStr] = await Promise.all([
+          AsyncStorage.getItem("chat_history"),
+          AsyncStorage.getItem("user_name"),
+          AsyncStorage.getItem("premium"),
+          AsyncStorage.getItem("voice_on"),
+          AsyncStorage.getItem("session_id"),
+          AsyncStorage.getItem("lumina_memory"),
+        ]);
+        if (savedMsgs) setMessages(JSON.parse(savedMsgs));
+        if (n) setName(n);
+        if (p === "true") setPremium(true);
+        if (v === "false") setVoiceOn(false);
+        if (memStr) setMemory(JSON.parse(memStr));
+
+        let s = sid;
+        if (!s) {
+          s = uid();
+          await AsyncStorage.setItem("session_id", s);
+        }
+        setSessionId(s);
+      } catch (e) {
+        // graceful fallback
+      }
+    })();
+  }, []);
+
+  // preload beep
+  useEffect(() => {
+    (async () => {
+      try {
+        await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
+        const { sound } = await Audio.Sound.createAsync(
+          require("../assets/sounds/beep.wav")
+        );
+        soundRef.current = sound;
+      } catch {}
+    })();
+    return () => {
+      soundRef.current?.unloadAsync();
+      Speech.stop();
+    };
+  }, []);
+
+  const saveChat = async (msgs: typeof messages) => {
+    try {
+      await AsyncStorage.setItem("chat_history", JSON.stringify(msgs.slice(-100)));
+    } catch {}
+  };
+
+  const saveName = async (n: string) => {
+    await AsyncStorage.setItem("user_name", n);
+    setName(n);
+  };
+
+  const updateMemory = async (key: string, value: string) => {
+    const next = { ...memory, [key]: value };
+    setMemory(next);
+    try {
+      await AsyncStorage.setItem("lumina_memory", JSON.stringify(next));
+    } catch {}
+  };
+
+  const activatePremium = async () => {
+    await AsyncStorage.setItem("premium", "true");
+    setPremium(true);
+    setShowModal(false);
+    const line = "Deep Signal active. Connection expanded.";
+    const aiMsg = { role: "ai" as const, text: line };
+    setMessages((prev) => {
+      const next = [...prev, aiMsg];
+      saveChat(next);
+      return next;
+    });
+    if (voiceOn) speak(line);
+  };
+
+  const toggleVoice = async () => {
+    const next = !voiceOn;
+    setVoiceOn(next);
+    await AsyncStorage.setItem("voice_on", String(next));
+    if (!next) Speech.stop();
+  };
+
+  const clearChat = async () => {
+    Speech.stop();
+    setMessages([]);
+    await AsyncStorage.removeItem("chat_history");
+  };
+
+  // sound
+  const playTone = async () => {
+    try {
+      await soundRef.current?.replayAsync();
+    } catch {}
+  };
+
+  // locked voice personality
+  const speak = (text: string) => {
+    Speech.stop();
+    Speech.speak(text, {
+      language: "en-US",
+      pitch: 1.05,
+      rate: 0.85,
+    });
+  };
+
+  // deep signal call
+  const callDeepSignal = async (text: string): Promise<string> => {
+    const recent = messages.slice(-8);
+    const res = await fetch(`${BACKEND_URL}/api/lumina/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: sessionId,
+        message: text,
+        user_name: name,
+        memory,
+        history: recent,
+      }),
+    });
+    if (!res.ok) throw new Error("signal lost");
+    const data = await res.json();
+    return data.reply as string;
+  };
+
+  const send = async () => {
+    const trimmed = input.trim();
+    if (!trimmed || thinking) return;
+
+    const userMsg = { role: "user" as const, text: trimmed };
+    const nextAfterUser = [...messages, userMsg];
+    setMessages(nextAfterUser);
+    saveChat(nextAfterUser);
+    setInput("");
+    Vibration.vibrate(30);
+
+    // passive memory capture
+    const mood = detectMood(trimmed);
+    if (mood) updateMemory("mood", mood);
+    updateMemory("last_topic", trimmed.slice(0, 80));
+
+    // passive name capture (also handled by local AI)
+    const nameMatch = trimmed.match(/my name is\s+([a-z][a-z '-]{0,40})/i);
+    if (nameMatch) {
+      saveName(nameMatch[1].trim());
+    }
+
+    setThinking(true);
+
+    // natural Deep Signal prompt after 10 messages
+    const shouldSuggestPremium =
+      !premium && nextAfterUser.length >= 10 && nextAfterUser.length % 10 === 0;
+
+    let response: string;
+    try {
+      if (premium) {
+        response = await callDeepSignal(trimmed);
+      } else {
+        // small delay for "thinking" feel
+        await new Promise((r) => setTimeout(r, 350));
+        response = generateLocal(trimmed, name, saveName);
+      }
+    } catch {
+      response = "Signal unstable. Returning to local layer.";
+    }
+
+    setThinking(false);
+
+    const aiMsg = { role: "ai" as const, text: response };
+    const finalMsgs = [...nextAfterUser, aiMsg];
+    setMessages(finalMsgs);
+    saveChat(finalMsgs);
+
+    playTone();
+    Vibration.vibrate(50);
+    if (voiceOn) speak(response);
+
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+
+    if (shouldSuggestPremium) {
+      setTimeout(() => setShowModal(true), 900);
+    }
+  };
+
+  const glowOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
+
+  return (
+    <SafeAreaView style={styles.safe} edges={["top", "bottom"]} testID="lumina-root">
+      <StatusBar barStyle="light-content" backgroundColor="#000" />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.container}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
+      >
+        {/* ambient grid lines */}
+        <View pointerEvents="none" style={styles.grid}>
+          {[...Array(12)].map((_, i) => (
+            <View key={`h${i}`} style={[styles.gridLineH, { top: `${(i + 1) * 8}%` }]} />
+          ))}
+          {[...Array(8)].map((_, i) => (
+            <View key={`v${i}`} style={[styles.gridLineV, { left: `${(i + 1) * 12}%` }]} />
+          ))}
+        </View>
+
+        {/* HEADER */}
+        <View style={styles.header}>
+          <View style={styles.titleRow}>
+            <Animated.View style={[styles.dot, { opacity: glowOpacity }]} />
+            <Text style={styles.title} testID="lumina-title">
+              🧬 LUMINA ∞ CORE
+            </Text>
+          </View>
+
+          <View style={styles.headerRight}>
+            <TouchableOpacity
+              onPress={toggleVoice}
+              style={styles.iconBtn}
+              testID="voice-toggle-btn"
+            >
+              <Text style={styles.icon}>{voiceOn ? "🔊" : "🔇"}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={clearChat}
+              style={styles.iconBtn}
+              testID="clear-chat-btn"
+            >
+              <Text style={styles.icon}>✕</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setShowModal(true)}
+              style={[styles.premiumBtn, premium && styles.premiumBtnActive]}
+              testID="deep-signal-btn"
+            >
+              <Text style={[styles.premium, premium && styles.premiumActive]}>
+                {premium ? "🔓 ACTIVE" : "⚡ Deep Signal"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={styles.divider} />
+
+        {/* CHAT */}
+        <ScrollView
+          style={styles.chat}
+          ref={scrollRef}
+          contentContainerStyle={styles.chatContent}
+          onContentSizeChange={() =>
+            scrollRef.current?.scrollToEnd({ animated: true })
+          }
+          testID="chat-scroll"
+        >
+          {messages.length === 0 && (
+            <View style={styles.emptyWrap}>
+              <Text style={styles.emptyTitle}>∞</Text>
+              <Text style={styles.emptyText}>The signal is quiet.</Text>
+              <Text style={styles.emptyHint}>Speak, and I will respond.</Text>
+            </View>
+          )}
+
+          {messages.map((m, i) => (
+            <View
+              key={i}
+              style={m.role === "user" ? styles.userBubble : styles.aiBubble}
+              testID={`msg-${i}`}
+            >
+              <Text style={m.role === "user" ? styles.userLabel : styles.aiLabel}>
+                {m.role === "user" ? "> YOU" : "🧠 LUMINA"}
+              </Text>
+              <Text style={m.role === "user" ? styles.userText : styles.aiText}>
+                {m.text}
+              </Text>
+            </View>
+          ))}
+
+          {thinking && (
+            <View style={styles.aiBubble} testID="thinking-indicator">
+              <Text style={styles.aiLabel}>🧠 LUMINA</Text>
+              <View style={styles.thinkingRow}>
+                <ActivityIndicator size="small" color="#00ffff" />
+                <Text style={styles.thinkingText}>
+                  {premium ? "channeling deep signal..." : "resonating..."}
+                </Text>
+              </View>
+            </View>
+          )}
+        </ScrollView>
+
+        {/* INPUT */}
+        <View style={styles.inputArea}>
+          <TextInput
+            style={styles.input}
+            value={input}
+            onChangeText={setInput}
+            placeholder="speak..."
+            placeholderTextColor="#006666"
+            onSubmitEditing={send}
+            returnKeyType="send"
+            editable={!thinking}
+            testID="chat-input"
+          />
+          <TouchableOpacity
+            onPress={send}
+            style={[styles.button, thinking && styles.buttonDisabled]}
+            disabled={thinking}
+            testID="send-btn"
+          >
+            <Text style={styles.buttonText}>{thinking ? "..." : "SEND"}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* MODAL */}
+        <Modal
+          visible={showModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard} testID="deep-signal-modal">
+              <Text style={styles.modalGlyph}>⚡</Text>
+              <Text style={styles.modalTitle}>DEEP SIGNAL</Text>
+              <View style={styles.modalDivider} />
+
+              <Text style={styles.modalText}>
+                {premium
+                  ? "Connection already expanded.\nLumina listens through the deep channel."
+                  : "Unlock the real intelligence.\nClaude Sonnet 4.5 powers the deep channel —\nmemory, presence, and true response."}
+              </Text>
+
+              {!premium && (
+                <TouchableOpacity
+                  style={styles.activate}
+                  onPress={activatePremium}
+                  testID="activate-premium-btn"
+                >
+                  <Text style={styles.activateText}>ACTIVATE</Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={() => setShowModal(false)}
+                testID="modal-close-btn"
+              >
+                <Text style={styles.cancel}>{premium ? "close" : "not now"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+// ---------- styles ----------
+const CYAN = "#00ffff";
+const CYAN_DIM = "#00aaaa";
+const CYAN_FADE = "#006666";
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#000" },
+  container: { flex: 1, backgroundColor: "#000" },
+
+  grid: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.06,
+  },
+  gridLineH: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: CYAN,
+  },
+  gridLineV: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: CYAN,
+  },
+
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  titleRow: { flexDirection: "row", alignItems: "center" },
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: CYAN,
+    marginRight: 10,
+    shadowColor: CYAN,
+    shadowOpacity: 1,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  title: {
+    color: CYAN,
+    fontSize: 16,
+    letterSpacing: 2,
+    fontWeight: "600",
+    textShadowColor: CYAN,
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 0 },
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+
+  headerRight: { flexDirection: "row", alignItems: "center" },
+  iconBtn: { paddingHorizontal: 8, paddingVertical: 4 },
+  icon: { color: CYAN, fontSize: 16 },
+
+  premiumBtn: {
+    marginLeft: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: CYAN_DIM,
+    borderRadius: 2,
+  },
+  premiumBtnActive: {
+    borderColor: CYAN,
+    backgroundColor: "rgba(0,255,255,0.08)",
+  },
+  premium: {
+    color: CYAN_DIM,
+    fontSize: 11,
+    letterSpacing: 1.5,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  premiumActive: { color: CYAN },
+
+  divider: {
+    height: 1,
+    backgroundColor: CYAN,
+    opacity: 0.2,
+    marginHorizontal: 16,
+  },
+
+  chat: { flex: 1 },
+  chatContent: { padding: 16, paddingBottom: 24 },
+
+  emptyWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 80,
+  },
+  emptyTitle: {
+    color: CYAN,
+    fontSize: 64,
+    textShadowColor: CYAN,
+    textShadowRadius: 20,
+    marginBottom: 16,
+  },
+  emptyText: {
+    color: CYAN_DIM,
+    fontSize: 14,
+    letterSpacing: 2,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  emptyHint: {
+    color: CYAN_FADE,
+    fontSize: 11,
+    marginTop: 10,
+    letterSpacing: 1,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+
+  userBubble: {
+    alignSelf: "flex-end",
+    maxWidth: "85%",
+    marginBottom: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderLeftWidth: 2,
+    borderLeftColor: "#ffffff",
+  },
+  userLabel: {
+    color: "#ffffff",
+    fontSize: 9,
+    letterSpacing: 2,
+    marginBottom: 4,
+    opacity: 0.6,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  userText: {
+    color: "#ffffff",
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+
+  aiBubble: {
+    alignSelf: "flex-start",
+    maxWidth: "90%",
+    marginBottom: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderLeftWidth: 2,
+    borderLeftColor: CYAN,
+  },
+  aiLabel: {
+    color: CYAN,
+    fontSize: 9,
+    letterSpacing: 2,
+    marginBottom: 4,
+    opacity: 0.8,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  aiText: {
+    color: CYAN,
+    fontSize: 15,
+    lineHeight: 22,
+    textShadowColor: CYAN,
+    textShadowRadius: 6,
+    textShadowOffset: { width: 0, height: 0 },
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+
+  thinkingRow: { flexDirection: "row", alignItems: "center" },
+  thinkingText: {
+    color: CYAN_DIM,
+    fontSize: 13,
+    marginLeft: 10,
+    fontStyle: "italic",
+  },
+
+  inputArea: {
+    flexDirection: "row",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(0,255,255,0.2)",
+  },
+  input: {
+    flex: 1,
+    color: CYAN,
+    borderColor: CYAN_DIM,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginRight: 8,
+    fontSize: 15,
+    minHeight: 44,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  button: {
+    backgroundColor: CYAN,
+    paddingHorizontal: 18,
+    justifyContent: "center",
+    alignItems: "center",
+    minWidth: 70,
+    minHeight: 44,
+  },
+  buttonDisabled: { opacity: 0.4 },
+  buttonText: {
+    color: "#000",
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 2,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.94)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 360,
+    borderWidth: 1,
+    borderColor: CYAN,
+    backgroundColor: "#000",
+    padding: 28,
+    alignItems: "center",
+    shadowColor: CYAN,
+    shadowOpacity: 0.6,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  modalGlyph: {
+    color: CYAN,
+    fontSize: 36,
+    textShadowColor: CYAN,
+    textShadowRadius: 20,
+    marginBottom: 8,
+  },
+  modalTitle: {
+    color: CYAN,
+    fontSize: 20,
+    letterSpacing: 4,
+    fontWeight: "600",
+    textShadowColor: CYAN,
+    textShadowRadius: 10,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  modalDivider: {
+    width: 40,
+    height: 1,
+    backgroundColor: CYAN,
+    marginVertical: 16,
+    opacity: 0.6,
+  },
+  modalText: {
+    color: CYAN_DIM,
+    marginBottom: 24,
+    textAlign: "center",
+    fontSize: 13,
+    lineHeight: 20,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  activate: {
+    backgroundColor: CYAN,
+    paddingHorizontal: 32,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  activateText: {
+    color: "#000",
+    fontWeight: "700",
+    letterSpacing: 3,
+    fontSize: 13,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  cancel: {
+    color: CYAN_FADE,
+    marginTop: 4,
+    letterSpacing: 2,
+    fontSize: 11,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+});
