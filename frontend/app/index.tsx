@@ -843,34 +843,76 @@ export default function LuminaCore() {
     } catch {}
   };
 
-  // locked voice personality — hardened: guards empty text, wraps stop/speak,
-  // uses a lock to prevent overlapping TTS calls from racing.
+  // locked voice personality — environment-aware gateway.
+  // Web → direct window.speechSynthesis (bypasses expo-speech web shim crash).
+  // Native → expo-speech.
   const isSpeakingRef = useRef(false);
   const speakTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // rate varies subtly per user (hash-seeded): 0.90 – 1.00
+  const personalRate = (): number => {
+    if (!activationHash) return 0.95;
+    const n = parseInt(activationHash.slice(0, 2), 16);
+    if (isNaN(n)) return 0.95;
+    return 0.9 + (n / 255) * 0.1;
+  };
+
+  const _cancelSynth = () => {
+    if (Platform.OS !== "web") {
+      try { Speech.stop(); } catch {}
+      return;
+    }
+    if (
+      typeof window !== "undefined" &&
+      (window as any).speechSynthesis &&
+      typeof (window as any).speechSynthesis.cancel === "function"
+    ) {
+      try { (window as any).speechSynthesis.cancel(); } catch {}
+    }
+  };
 
   const speak = (text?: string | null) => {
     if (!text || typeof text !== "string") return;
     const trimmed = text.trim();
     if (!trimmed) return;
-    if (isSpeakingRef.current) {
-      try { Speech.stop(); } catch {}
-    }
+
+    // Preempt: cut whatever is currently speaking
+    _cancelSynth();
     isSpeakingRef.current = true;
+
+    const rate = personalRate();
+
     try {
-      Speech.stop();
+      if (Platform.OS === "web") {
+        // 🌐 Direct Web Speech API — skip expo-speech web shim entirely
+        const w = typeof window !== "undefined" ? (window as any) : null;
+        const Utter =
+          typeof (globalThis as any).SpeechSynthesisUtterance !== "undefined"
+            ? (globalThis as any).SpeechSynthesisUtterance
+            : w?.SpeechSynthesisUtterance;
+        if (!w || !w.speechSynthesis || !Utter) {
+          // no engine available — silent no-op
+          isSpeakingRef.current = false;
+          return;
+        }
+        const utter = new Utter(trimmed);
+        utter.lang = "en-US";
+        utter.pitch = 1.05;
+        utter.rate = rate;
+        utter.onend = () => { isSpeakingRef.current = false; };
+        utter.onerror = () => { isSpeakingRef.current = false; };
+        w.speechSynthesis.speak(utter);
+        return;
+      }
+
+      // 📱 Native path
       Speech.speak(trimmed, {
         language: "en-US",
         pitch: 1.05,
-        rate: 0.95,
-        onDone: () => {
-          isSpeakingRef.current = false;
-        },
-        onError: () => {
-          isSpeakingRef.current = false;
-        },
-        onStopped: () => {
-          isSpeakingRef.current = false;
-        },
+        rate,
+        onDone: () => { isSpeakingRef.current = false; },
+        onError: () => { isSpeakingRef.current = false; },
+        onStopped: () => { isSpeakingRef.current = false; },
       });
     } catch {
       isSpeakingRef.current = false;
@@ -878,9 +920,7 @@ export default function LuminaCore() {
   };
 
   // 🛡️ queueSpeak — freezes text at call time + cancels any pending speak timeout.
-  // Use this anywhere you'd normally wrap speak() in a setTimeout.
   const queueSpeak = (text?: string | null, delayMs: number = 500) => {
-    // cancel any pending queued utterance (prevents stacking)
     if (speakTimeoutRef.current) {
       clearTimeout(speakTimeoutRef.current);
       speakTimeoutRef.current = null;
@@ -889,7 +929,7 @@ export default function LuminaCore() {
     if (!safe) return;
     speakTimeoutRef.current = setTimeout(() => {
       speakTimeoutRef.current = null;
-      speak(safe); // `safe` is frozen here — no stale closure
+      speak(safe);
     }, Math.max(0, delayMs));
   };
 

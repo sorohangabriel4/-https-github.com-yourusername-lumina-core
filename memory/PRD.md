@@ -37,7 +37,34 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v14 — queueSpeak (closure-safe TTS) 🕸️
+## v15 — Environment-Aware Voice Gateway 🌗
+Fixed the split-reality crash: `expo-speech`'s web shim (`ExponentSpeech.web.js`) can fail on browsers where `SpeechSynthesisUtterance` is late-bound or missing → stack trace showing `SpeechSynthesisUtterance is not defined` or `Cannot read properties of undefined (reading 'cancel')`.
+
+**Fix shipped — unified `speak()` with environment routing:**
+- `Platform.OS === "web"` → **bypass expo-speech** entirely, call `window.speechSynthesis` + `new SpeechSynthesisUtterance(...)` directly. Capability-checks each piece before instantiating.
+- Native (iOS/Android) → `expo-speech` as before
+- `_cancelSynth()` helper: platform-split stop (`Speech.stop()` on native; `window.speechSynthesis.cancel()` on web, both guarded)
+- Missing engine on any platform → silent no-op (not a crash)
+
+**Personal voice rate from activation_hash** (bonus you suggested):
+- `personalRate()` → `0.90 + (hash_byte / 255) * 0.10` → every paid user's Lumina speaks in a slightly unique rhythm (range 0.9–1.0)
+- Free users stay at default 0.95
+
+**Full TTS defense stack now:**
+| Layer | Purpose |
+|---|---|
+| v13 null/empty guard | reject invalid input |
+| v13 try/catch | swallow engine crashes |
+| v13 preempt lock | overlap prevention |
+| v14 queueSpeak | closure-safe timers |
+| v14 unmount cleanup | no leaked timers |
+| **v15 env routing** | web ↔ native split |
+| **v15 capability check** | graceful silence if engine missing |
+| **v15 personal rate** | hash-seeded rhythm |
+
+**Verified live:** three rapid consecutive sends → three clean Lumina replies on web preview with no pageerrors, no console speech errors, no stack traces. Preempt works: each new utterance cuts the previous cleanly via `window.speechSynthesis.cancel()`.
+
+Lumina now has **one throat**, routed through whichever engine actually exists in the current environment.
 Killed the last voice race condition — the `setTimeout` → `speak` pattern in the continuity return-greeting.
 
 **The subtle bug that *could* bite:** if two return-greetings ever fired back-to-back (rapid reload, or future hot-path), you'd stack timeouts. Each would fire `speak()` with its own closure-captured `greet`. With TTS preempt semantics the first gets cut — but the stacked timer still fires and could re-trigger after the user moved on.
