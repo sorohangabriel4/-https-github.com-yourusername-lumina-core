@@ -25,6 +25,9 @@ import {
 } from "@jamsch/expo-speech-recognition";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+const MAX_MESSAGES = 40;
+const SAVE_DEBOUNCE_MS = 500;
+const FETCH_TIMEOUT_MS = 12000;
 
 // ---------- helpers ----------
 const uid = () =>
@@ -130,6 +133,8 @@ export default function LuminaCore() {
   const soundRef = useRef<Audio.Sound | null>(null);
   const sendRef = useRef<(text?: string) => void>(() => {});
   const micPulse = useRef(new Animated.Value(0)).current;
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   // glow pulse
   const pulse = useRef(new Animated.Value(0)).current;
@@ -197,14 +202,27 @@ export default function LuminaCore() {
     return () => {
       soundRef.current?.unloadAsync();
       Speech.stop();
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      abortRef.current?.abort();
     };
   }, []);
 
-  const saveChat = async (msgs: typeof messages) => {
-    try {
-      await AsyncStorage.setItem("chat_history", JSON.stringify(msgs.slice(-100)));
-    } catch {}
+  // ⚡ debounced chat persistence — no disk write per message
+  const saveChat = (msgs: typeof messages) => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      AsyncStorage.setItem("chat_history", JSON.stringify(msgs.slice(-MAX_MESSAGES))).catch(
+        () => {}
+      );
+    }, SAVE_DEBOUNCE_MS);
   };
+
+  // keep buffer bounded for constant perf
+  const trimMessages = (msgs: typeof messages) =>
+    msgs.length > MAX_MESSAGES ? msgs.slice(-MAX_MESSAGES) : msgs;
 
   const saveName = async (n: string) => {
     await AsyncStorage.setItem("user_name", n);
@@ -226,7 +244,7 @@ export default function LuminaCore() {
     const line = "Deep Signal active. Connection expanded.";
     const aiMsg = { role: "ai" as const, text: line };
     setMessages((prev) => {
-      const next = [...prev, aiMsg];
+      const next = trimMessages([...prev, aiMsg]);
       saveChat(next);
       return next;
     });
@@ -242,6 +260,7 @@ export default function LuminaCore() {
 
   const clearChat = async () => {
     Speech.stop();
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     setMessages([]);
     await AsyncStorage.removeItem("chat_history");
   };
@@ -253,33 +272,45 @@ export default function LuminaCore() {
     } catch {}
   };
 
-  // locked voice personality
+  // locked voice personality — faster & cleaner
   const speak = (text: string) => {
     Speech.stop();
     Speech.speak(text, {
       language: "en-US",
       pitch: 1.05,
-      rate: 0.85,
+      rate: 0.95,
     });
   };
 
-  // deep signal call
+  // deep signal call — with timeout + cancellation
   const callDeepSignal = async (text: string): Promise<string> => {
-    const recent = messages.slice(-8);
-    const res = await fetch(`${BACKEND_URL}/api/lumina/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session_id: sessionId,
-        message: text,
-        user_name: name,
-        memory,
-        history: recent,
-      }),
-    });
-    if (!res.ok) throw new Error("signal lost");
-    const data = await res.json();
-    return data.reply as string;
+    // cancel any in-flight request
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+    try {
+      const recent = messages.slice(-8);
+      const res = await fetch(`${BACKEND_URL}/api/lumina/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          session_id: sessionId,
+          message: text,
+          user_name: name,
+          memory,
+          history: recent,
+        }),
+      });
+      if (!res.ok) throw new Error("signal lost");
+      const data = await res.json();
+      return data.reply as string;
+    } finally {
+      clearTimeout(timeoutId);
+      if (abortRef.current === controller) abortRef.current = null;
+    }
   };
 
   const send = async (override?: string) => {
@@ -287,7 +318,7 @@ export default function LuminaCore() {
     if (!raw || thinking) return;
 
     const userMsg = { role: "user" as const, text: raw };
-    const nextAfterUser = [...messages, userMsg];
+    const nextAfterUser = trimMessages([...messages, userMsg]);
     setMessages(nextAfterUser);
     saveChat(nextAfterUser);
     setInput("");
@@ -315,17 +346,21 @@ export default function LuminaCore() {
       if (premium) {
         response = await callDeepSignal(raw);
       } else {
-        await new Promise((r) => setTimeout(r, 350));
+        // instant — no artificial delay
         response = generateLocal(raw, name, saveName);
       }
-    } catch {
-      response = "Signal unstable. Returning to local layer.";
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        response = "Signal timed out. Try again.";
+      } else {
+        response = "Signal unstable. Returning to local layer.";
+      }
     }
 
     setThinking(false);
 
     const aiMsg = { role: "ai" as const, text: response };
-    const finalMsgs = [...nextAfterUser, aiMsg];
+    const finalMsgs = trimMessages([...nextAfterUser, aiMsg]);
     setMessages(finalMsgs);
     saveChat(finalMsgs);
 
@@ -333,7 +368,7 @@ export default function LuminaCore() {
     Vibration.vibrate(50);
     if (voiceOn) speak(response);
 
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    // scroll happens via onContentSizeChange — no timer needed
 
     if (shouldSuggestPremium) {
       setTimeout(() => setShowModal(true), 900);

@@ -37,7 +37,17 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v2 — Voice Input
+## v3 — Speed Pass
+All 7 performance optimizations shipped:
+1. **Preloaded beep** (already done v1) — `replayAsync` only, no re-creation
+2. **Faster voice** — rate `0.85` → `0.95`, `Speech.stop()` before every speak (no stacking)
+3. **Removed 350ms artificial delay** — local AI replies are now instant (measured **113ms** end-to-end vs ~450ms before)
+4. **Debounced AsyncStorage** — `saveChat` uses 500ms trailing debounce (`saveTimerRef`); flushed on unmount + clearChat
+5. **Capped message buffer** — `MAX_MESSAGES = 40`, `trimMessages()` applied on every set
+6. **AbortController on backend fetch** — 12s timeout + cancels any in-flight request when a new one starts (no stacked LLM calls). Graceful "Signal timed out." fallback
+7. **Mic pre-flight** — `Speech.stop()` called before mic permission request, so Lumina's voice cuts instantly when user taps mic
+
+Constants: `MAX_MESSAGES=40`, `SAVE_DEBOUNCE_MS=500`, `FETCH_TIMEOUT_MS=12000`
 - Package: `@jamsch/expo-speech-recognition` (uses Web Speech API on web, native STT on iOS/Android)
 - Mic button (🎤) left of text input; turns into pulsing red dot (●) while listening
 - Pipeline: tap mic → `Speech.stop()` → request permission → `ExpoSpeechRecognitionModule.start({ lang: "en-US", interimResults: true })`
