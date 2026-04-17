@@ -159,6 +159,7 @@ class ChatRequest(BaseModel):
     history: Optional[List[ChatMessage]] = None
     force_intent: Optional[str] = None
     rhythm: Optional[str] = None  # "urgent" | "contemplative" | "neutral"
+    soft_open: Optional[bool] = False  # carryover from a previously stressed session
 
 
 class ChatResponse(BaseModel):
@@ -253,6 +254,16 @@ async def lumina_chat(req: ChatRequest):
             system_prompt
             + " The user speaks slowly and with pauses. Meet them there: let your"
             " response breathe. Use a few considered sentences. Don't rush."
+        )
+
+    # 🌙 Soft-open — last session felt stressed. Lumina compensates atmospherically.
+    # NEVER reference the past. Just meet them where they are now.
+    if req.soft_open:
+        system_prompt = (
+            system_prompt
+            + " Begin this exchange softly. Don't be performative. No exclamation."
+            " Don't greet loudly. Don't ask how they're feeling. Just be present,"
+            " gentle, and let them set the tempo. Never reference previous sessions."
         )
 
     try:

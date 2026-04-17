@@ -12,6 +12,7 @@ import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { EvolutionCore, Genome } from "../src/evolution";
 import { VoiceBus } from "../src/voiceBus";
+import { MoodCore } from "../src/mood";
 
 let WebView: any = null;
 if (Platform.OS !== "web") {
@@ -58,6 +59,7 @@ uniform float u_noise;
 uniform float u_hbRate;
 uniform float u_breathRate;
 uniform float u_voice;  // 0..1 — realtime mic energy. Field responds to your voice.
+uniform float u_reawaken; // 0..1 — soft-open amber tint when last session was stressed.
 void main(){
   vec2 uv=gl_FragCoord.xy/u_res.xy;
 
@@ -94,12 +96,18 @@ void main(){
   float c=clamp((v+3.0)/6.0,0.0,1.0);
   // heartbeat subtly modulates brightness; voice energy adds a bloom pulse
   c = c * (0.86 + heartbeat * 0.10 + u_voice * 0.18);
+  // 🌙 reawakening — dim the field slightly during soft-open
+  c = c * (1.0 - u_reawaken * 0.25);
 
   float g=c*(0.8+u_seed*0.4);
-  // voice biases toward white-hot at peak for "fractured" feel
   float b=(0.85+u_seed*0.15) * (0.94 + heartbeat * 0.06) + u_voice * 0.10;
-  float r=u_voice * 0.12; // tiny red bleed when loud — "fracture"
-  gl_FragColor=vec4(r, g, clamp(b, 0.0, 1.0), 1.0);
+  float r=u_voice * 0.12;
+  // 🌙 reawakening bias — push toward warm amber (+R, +G, -B)
+  //   This is the "cooling amber" — recognizing yesterday's stress without speaking of it.
+  r = r + u_reawaken * 0.28;
+  g = g + u_reawaken * 0.14;
+  b = b * (1.0 - u_reawaken * 0.55);
+  gl_FragColor=vec4(clamp(r, 0.0, 1.0), clamp(g, 0.0, 1.0), clamp(b, 0.0, 1.0), 1.0);
 }\`;
 function compile(type,src){const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);return sh;}
 const vs=compile(gl.VERTEX_SHADER,vertexSrc);
@@ -125,6 +133,7 @@ const U = {
   hbRate:     gl.getUniformLocation(program,"u_hbRate"),
   breathRate: gl.getUniformLocation(program,"u_breathRate"),
   voice:      gl.getUniformLocation(program,"u_voice"),
+  reawaken:   gl.getUniformLocation(program,"u_reawaken"),
 };
 
 // 🎯 Touch + Attention (inertia — field LEANS toward finger, not snaps)
@@ -134,6 +143,9 @@ let tx = 0.5, ty = 0.5, tOn = 0;
 // 🎙 Voice — realtime mic energy from host (0..1, already smoothed)
 let voiceEnergy = 0;
 let targetVoice = 0;
+// 🌙 Reawaken — ambient soft-open tint, set by host, decays organically
+let reawakenEnergy = 0;
+let targetReawaken = 0;
 function setTouch(x,y){
   targetX = x/canvas.width;
   targetY = 1.0 - (y/canvas.height);
@@ -175,6 +187,8 @@ function draw(){
   tOn += (targetOn - tOn) * 0.12;
   // 🎙 voice energy smoothed inside the shader too — double-pole filter
   voiceEnergy += (targetVoice - voiceEnergy) * 0.18;
+  // 🌙 reawaken value drifts SLOWLY toward target so the color shift is organic
+  reawakenEnergy += (targetReawaken - reawakenEnergy) * 0.02;
   if (targetOn > 0.5 && dt > 0 && dt < 200) touchMsWindow += dt;
 
   // FPS accumulator (sample every ~1s)
@@ -193,6 +207,7 @@ function draw(){
   gl.uniform1f(U.hbRate,G.hbRate);
   gl.uniform1f(U.breathRate,G.breathRate);
   gl.uniform1f(U.voice,voiceEnergy);
+  gl.uniform1f(U.reawaken,reawakenEnergy);
   gl.drawArrays(gl.TRIANGLES,0,6);
   requestAnimationFrame(draw);
 }
@@ -222,7 +237,8 @@ function applyGenome(g){
 window.LUMINA_ENGINE = {
   setHash: (h) => { ACTIVATION_HASH = h; seed = hashToFloat(h); },
   setGenome: applyGenome,
-  setVoice: (v) => { if (typeof v === "number") targetVoice = Math.max(0, Math.min(1, v)); }
+  setVoice: (v) => { if (typeof v === "number") targetVoice = Math.max(0, Math.min(1, v)); },
+  setReawaken: (r) => { if (typeof r === "number") targetReawaken = Math.max(0, Math.min(1, r)); }
 };
 function onHostMsg(raw){
   try{
@@ -231,6 +247,7 @@ function onHostMsg(raw){
     if (d.type === "setHash" && d.hash){ ACTIVATION_HASH = d.hash; seed = hashToFloat(d.hash); }
     if (d.type === "genome" && d.genome){ applyGenome(d.genome); }
     if (d.type === "voice" && typeof d.energy === "number"){ targetVoice = Math.max(0, Math.min(1, d.energy)); }
+    if (d.type === "reawaken" && typeof d.value === "number"){ targetReawaken = Math.max(0, Math.min(1, d.value)); }
   }catch(_){}
 }
 window.addEventListener("message",(e)=>onHostMsg(e.data));
@@ -256,6 +273,7 @@ export default function SigilField() {
       if (!mounted) return;
       setHash(h);
       await EvolutionCore.init(h);
+      await MoodCore.init();
       EvolutionCore.reportReturn();
       EvolutionCore.start(7000); // idempotent — singleton guard inside
     })();
@@ -269,16 +287,37 @@ export default function SigilField() {
     };
   }, []);
 
-  // ── HUD poll + continuous dwell pulse ──────────────────────────────
+  // ── HUD poll + continuous dwell pulse + reawaken push ──────────────
   useEffect(() => {
     if (!hash) return;
+
+    // helper: push a value to the shader
+    const pushReawaken = (value: number) => {
+      const payload = JSON.stringify({ type: "reawaken", value });
+      if (Platform.OS === "web") {
+        try { iframeRef.current?.contentWindow?.postMessage(payload, "*"); } catch {}
+      } else if (webRef.current?.postMessage) {
+        try { webRef.current.postMessage(payload); } catch {}
+      } else if (webRef.current?.injectJavaScript) {
+        try {
+          webRef.current.injectJavaScript(
+            `(function(){try{window.LUMINA_ENGINE && window.LUMINA_ENGINE.setReawaken(${value.toFixed(4)});}catch(_){}})();true;`
+          );
+        } catch {}
+      }
+    };
+
+    // push initial reawaken state (if last session was stressed)
+    pushReawaken(MoodCore.reawakening);
+
     const hudId = setInterval(() => {
       const s = EvolutionCore.snapshot();
       setGen(s.generation);
       setScore(s.baselineScore);
+      // 🌙 decay reawaken over time (hold 5s, fade 25s)
+      MoodCore.tick();
+      pushReawaken(MoodCore.reawakening);
     }, 1000);
-    // Report 1s of dwell every 1s — otherwise the score formula
-    // never receives dwell signal until the user leaves /sigil.
     const dwellId = setInterval(() => EvolutionCore.reportDwell(1000), 1000);
     return () => {
       clearInterval(hudId);

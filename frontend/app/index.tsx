@@ -26,6 +26,7 @@ import * as WebBrowser from "expo-web-browser";
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "@jamsch/expo-speech-recognition";
 import { EvolutionCore } from "../src/evolution";
 import { VoiceBus } from "../src/voiceBus";
+import { MoodCore } from "../src/mood";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const MAX_MESSAGES = 40;
@@ -538,6 +539,7 @@ export default function LuminaCore() {
           setActivationHash(ah);
           // 🧬 premium user — evolve under their ritual seed
           try { await EvolutionCore.init(ah); EvolutionCore.start(7000); } catch {}
+          try { await MoodCore.init(); } catch {}
         } else {
           // 🧬 free user — still evolve, under a stable anonymous seed
           // so the field tunes to them across sessions even before payment.
@@ -547,6 +549,7 @@ export default function LuminaCore() {
             await AsyncStorage.setItem("anonymous_id", anon);
           }
           try { await EvolutionCore.init(anon); EvolutionCore.start(7000); } catch {}
+          try { await MoodCore.init(); } catch {}
         }
 
         let s = sid;
@@ -617,6 +620,8 @@ export default function LuminaCore() {
         ).catch(() => {});
         // 🧬 pause + snapshot genome to disk
         try { EvolutionCore.pause(); } catch {}
+        // 🫀 capture this session's mood signature for tomorrow
+        try { MoodCore.flushSession(); } catch {}
       }
     };
     const sub = AppState.addEventListener("change", onChange);
@@ -984,6 +989,8 @@ export default function LuminaCore() {
           history: recent,
           // 🫀 rhythm mode — LLM tunes reply length/tone to user's cadence
           rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
+          // 🌙 soft_open — carryover from last stressed session. LLM opens gently.
+          soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1196,6 +1203,7 @@ export default function LuminaCore() {
         // rms for normal speech ≈ 0.05–0.15; amplify for shader
         const energy = Math.min(1, rms * 4.5);
         VoiceBus.set(energy);
+        MoodCore.reportVoicePeak(energy);
         audioRafRef.current = requestAnimationFrame(loop);
       };
       loop();
@@ -1224,22 +1232,28 @@ export default function LuminaCore() {
   const rhythmOnStart = () => {
     const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
     if (micLastEndRef.current > 0) {
-      EvolutionCore.reportMetric("silence_gap", now - micLastEndRef.current);
+      const gap = now - micLastEndRef.current;
+      EvolutionCore.reportMetric("silence_gap", gap);
+      MoodCore.reportSilenceGap(gap);
     }
     micStartRef.current = now;
     micFirstSpeechRef.current = null;
   };
   const rhythmOnFirstResult = () => {
-    if (micFirstSpeechRef.current !== null) return; // already recorded
+    if (micFirstSpeechRef.current !== null) return;
     if (micStartRef.current === 0) return;
     const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
     micFirstSpeechRef.current = now;
-    EvolutionCore.reportMetric("hesitation", now - micStartRef.current);
+    const hes = now - micStartRef.current;
+    EvolutionCore.reportMetric("hesitation", hes);
+    MoodCore.reportHesitation(hes);
   };
   const rhythmOnEnd = () => {
     const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
     if (micStartRef.current > 0) {
-      EvolutionCore.reportMetric("speech_duration", now - micStartRef.current);
+      const dur = now - micStartRef.current;
+      EvolutionCore.reportMetric("speech_duration", dur);
+      MoodCore.reportSpeechDuration(dur);
     }
     micLastEndRef.current = now;
     micStartRef.current = 0;
@@ -1327,6 +1341,7 @@ export default function LuminaCore() {
       // voice rate/pitch self-tune over time.
       if (isSpeakingRef.current) {
         try { EvolutionCore.reportInterrupt(); } catch {}
+        try { MoodCore.reportInterrupt(); } catch {}
       }
       // silence any current Lumina voice first (cross-platform)
       _cancelSynth();
