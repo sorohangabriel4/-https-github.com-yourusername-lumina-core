@@ -588,6 +588,72 @@ async def get_persona(session_id: str):
     return {"ok": True, "exists": True, **row}
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🎨 IMAGE GENERATION — Gemini Nano Banana
+# Lumina's visual layer. Used for organic image creation AND for
+# mathematical-visualization renderings when the user asks to *see* a concept.
+# ═══════════════════════════════════════════════════════════════════════════
+
+class ImageRequest(BaseModel):
+    session_id: str
+    prompt: str
+    mode: Optional[str] = "image"  # "image" | "math" — math mode styles the prompt
+
+
+@api_router.post("/lumina/image")
+async def lumina_image(req: ImageRequest):
+    if not EMERGENT_LLM_KEY:
+        raise HTTPException(status_code=500, detail="Deep Signal offline: key missing.")
+    if not req.prompt or not req.prompt.strip():
+        raise HTTPException(status_code=400, detail="empty prompt")
+
+    # Style the prompt by mode. Math visualizations get a consistent aesthetic
+    # (dark background, cyan grid, clean lines) that fits Lumina's UI.
+    if req.mode == "math":
+        styled = (
+            f"Clean mathematical visualization on a solid black background. "
+            f"Cyan grid lines at low opacity. Bright cyan or white curve. "
+            f"Axes labeled with tick marks. Minimal, precise, diagrammatic. "
+            f"Subject: {req.prompt}"
+        )
+    else:
+        styled = req.prompt.strip()
+
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"img-{req.session_id}-{int(datetime.now(timezone.utc).timestamp())}",
+            system_message=(
+                "You are Lumina's visual layer. Create resonant, clean images that match "
+                "the user's intent. Favor atmospheric compositions over busy detail."
+            ),
+        ).with_model("gemini", "gemini-3.1-flash-image-preview").with_params(
+            modalities=["image", "text"]
+        )
+        text, images = await chat.send_message_multimodal_response(
+            UserMessage(text=styled)
+        )
+        if not images or not len(images):
+            raise HTTPException(status_code=500, detail="no image generated")
+        img = images[0]
+        caption = (text or "").strip()
+        # Safety: cap caption length
+        if len(caption) > 240:
+            caption = caption[:237] + "..."
+        return {
+            "image_base64": img.get("data", ""),
+            "mime_type": img.get("mime_type", "image/png"),
+            "caption": caption,
+            "prompt": req.prompt,
+            "mode": req.mode or "image",
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"image gen failed: {e}")
+        raise HTTPException(status_code=500, detail=f"image generation failed: {e}")
+
+
 @api_router.post("/lumina/memory")
 async def write_memory(m: MemoryWrite):
     await db.lumina_memory.update_one(

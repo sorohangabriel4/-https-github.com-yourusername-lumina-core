@@ -470,6 +470,8 @@ export default function LuminaCore() {
       intent?: string;
       model?: string;
       card?: FinanceCard;
+      imageBase64?: string;
+      mimeType?: string;
     }[]
   >([]);
   const [name, setName] = useState<string | null>(null);
@@ -1208,6 +1210,63 @@ export default function LuminaCore() {
           }).catch(() => {})
         )
       );
+    }
+
+    // 🎨 Image / math visualization intent — route to Gemini Nano Banana
+    // before anything else. Match common request verbs + math plot phrases.
+    const IMAGE_RE = /^\s*(?:please\s+)?(?:draw|sketch|show\s+me|generate|imagine|picture\s+of|painting\s+of|illustration\s+of|paint|render|visualize|image\s+of|create\s+(?:an?\s+)?image|make\s+(?:an?\s+)?image)\b/i;
+    const MATH_VIZ_RE = /\b(?:plot|graph|chart|visualize|show\s+me)\b[^\n]*?\b(?:sin|sine|cos|cosine|tan|tangent|log|sqrt|exponential|parabola|quadratic|cubic|circle|spiral|fractal|fibonacci|golden\s+ratio|wave|function|equation|f\(x\)|y\s*=|x\^|x²|x\*\*)/i;
+    const isMathViz = MATH_VIZ_RE.test(raw);
+    const isImage = !isMathViz && IMAGE_RE.test(raw);
+
+    if (isImage || isMathViz) {
+      setThinking(true);
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/lumina/image`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: sessionId,
+            prompt: raw,
+            mode: isMathViz ? "math" : "image",
+          }),
+        });
+        if (!res.ok) throw new Error("image gen failed");
+        const data = await res.json();
+        setThinking(false);
+        const caption = (data.caption || "").trim()
+          || (isMathViz ? "Here's the shape of it." : "Here.");
+        const aiMsg = {
+          role: "ai" as const,
+          text: caption,
+          intent: isMathViz ? "math-viz" : "image",
+          model: data.model || "gemini/nano-banana",
+          imageBase64: data.image_base64,
+          mimeType: data.mime_type || "image/png",
+        };
+        const finalMsgs = trimMessages([...nextAfterUser, aiMsg]);
+        setMessages(finalMsgs);
+        saveChat(finalMsgs);
+        playTone();
+        Vibration.vibrate(50);
+        if (voiceOn && caption) speak(caption);
+        return;
+      } catch (err) {
+        setThinking(false);
+        setMessages((prev) => {
+          const warn = {
+            role: "ai" as const,
+            text: isMathViz
+              ? "Couldn't render the plot. Try again in a moment."
+              : "Image generation is offline. Try again in a moment.",
+            intent: "error",
+          };
+          const next = trimMessages([...prev, warn]);
+          saveChat(next);
+          return next;
+        });
+        return;
+      }
     }
 
     setThinking(true);
@@ -1993,6 +2052,17 @@ export default function LuminaCore() {
 
               {m.role === "ai" && m.card ? (
                 <FinanceCardView card={m.card} testID={`card-${i}`} />
+              ) : m.role === "ai" && m.imageBase64 ? (
+                <View>
+                  <Image
+                    source={{ uri: `data:${m.mimeType || "image/png"};base64,${m.imageBase64}` }}
+                    style={styles.genImage}
+                    resizeMode="cover"
+                  />
+                  {m.text ? (
+                    <Text style={[styles.aiText, { marginTop: 8 }]}>{m.text}</Text>
+                  ) : null}
+                </View>
               ) : (
                 <Text style={m.role === "user" ? styles.userText : styles.aiText}>
                   {m.text}
@@ -2400,6 +2470,14 @@ const styles = StyleSheet.create({
     textShadowRadius: 6,
     textShadowOffset: { width: 0, height: 0 },
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  genImage: {
+    width: "100%",
+    aspectRatio: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.28)",
+    backgroundColor: "#000",
   },
 
   thinkingRow: { flexDirection: "row", alignItems: "center" },
