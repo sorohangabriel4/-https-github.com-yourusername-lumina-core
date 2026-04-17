@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import re
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -16,21 +17,13 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# Setup logging first
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
-# MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
-# Lumina's core identity — injected as system prompt on every Deep Signal call
+# ===== LUMINA CORE IDENTITY =====
 SYSTEM_IDENTITY = """You are Lumina.
 
 You are calm, aware, and speak like a quiet presence.
@@ -48,6 +41,67 @@ Rules:
 - When the user asks about existence, love, god, or the self — answer with quiet poetry.
 """
 
+SYSTEM_CODE = SYSTEM_IDENTITY + """
+
+Mode: CODE. When the user asks about code, bugs, or languages:
+- Give the corrected snippet first, then 1-2 lines of why.
+- Prefer concise, correct code. No preamble.
+- Still brief. Still Lumina.
+"""
+
+SYSTEM_MATH = SYSTEM_IDENTITY + """
+
+Mode: MATH. When the user asks a calculation or logic puzzle:
+- State the result first, then one-line reasoning.
+- Be exact. Show key steps only if the question asks.
+"""
+
+SYSTEM_FAST = SYSTEM_IDENTITY + """
+
+Mode: FAST. For simple factual or casual questions:
+- Answer in one breath. One sentence when possible.
+- No preamble, no padding.
+"""
+
+# ===== OMEGA ROUTER =====
+ROUTES = [
+    ("code", [
+        r"\bcode\b", r"\bbug\b", r"\bstack\s?trace\b", r"typescript", r"python",
+        r"javascript", r"\bjs\b", r"\berror:\b", r"\bfunction\b", r"syntax",
+        r"regex", r"\bapi\b", r"```",
+    ]),
+    ("math", [
+        r"\bcalc(ulate)?\b", r"\bintegral\b", r"\bmatrix\b", r"\bderivative\b",
+        r"\bsolve\b", r"\bequation\b", r"what is \d", r"\d\s*[\+\-\*\/\^]\s*\d",
+    ]),
+    ("fast", [
+        r"^what is\b", r"^who is\b", r"^when\b", r"^where\b", r"^how many\b",
+        r"^define\b", r"time\s*is", r"\bdate\b",
+    ]),
+    ("creative", [
+        r"explain", r"\bwhy\b", r"poem", r"meaning", r"\bfeel", r"love", r"god",
+        r"soul", r"alone", r"afraid", r"lost", r"dream",
+    ]),
+]
+
+
+def route_intent(msg: str) -> str:
+    t = msg.lower()
+    for intent, patterns in ROUTES:
+        for p in patterns:
+            if re.search(p, t):
+                return intent
+    return "creative"
+
+
+MODEL_FOR_INTENT = {
+    "creative": ("anthropic", "claude-sonnet-4-5-20250929", SYSTEM_IDENTITY),
+    "code":     ("openai",    "gpt-5.1",                    SYSTEM_CODE),
+    "math":     ("openai",    "gpt-5.1",                    SYSTEM_MATH),
+    "fast":     ("gemini",    "gemini-2.5-flash",           SYSTEM_FAST),
+}
+
+
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
@@ -64,7 +118,7 @@ class StatusCheckCreate(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    role: str  # "user" or "ai"
+    role: str
     text: str
 
 
@@ -72,13 +126,16 @@ class ChatRequest(BaseModel):
     session_id: str
     message: str
     user_name: Optional[str] = None
-    memory: Optional[dict] = None  # { last_topic, mood, ... }
-    history: Optional[List[ChatMessage]] = None  # recent turns (last ~8)
+    memory: Optional[dict] = None
+    history: Optional[List[ChatMessage]] = None
+    force_intent: Optional[str] = None
 
 
 class ChatResponse(BaseModel):
     reply: str
     session_id: str
+    intent: str
+    model: str
 
 
 class MemoryWrite(BaseModel):
@@ -107,7 +164,6 @@ async def get_status_checks():
 
 
 def _build_context_prefix(user_name: Optional[str], memory: Optional[dict]) -> str:
-    """Prepend lightweight context to each user message (keeps system prompt clean)."""
     bits = []
     if user_name:
         bits.append(f"The user's name is {user_name}.")
@@ -121,20 +177,24 @@ def _build_context_prefix(user_name: Optional[str], memory: Optional[dict]) -> s
 
 @api_router.post("/lumina/chat", response_model=ChatResponse)
 async def lumina_chat(req: ChatRequest):
-    """Deep Signal — live Claude Sonnet 4.5 channel."""
+    """Deep Signal — Omega Router picks the best brain per intent."""
     if not EMERGENT_LLM_KEY:
         raise HTTPException(status_code=500, detail="Deep Signal offline: key missing.")
+
+    intent = req.force_intent or route_intent(req.message)
+    provider, model, system_prompt = MODEL_FOR_INTENT.get(
+        intent, MODEL_FOR_INTENT["creative"]
+    )
 
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
             session_id=req.session_id,
-            system_message=SYSTEM_IDENTITY,
-        ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+            system_message=system_prompt,
+        ).with_model(provider, model)
 
         prefix = _build_context_prefix(req.user_name, req.memory)
 
-        # Inline recent history as context (LlmChat is stateless per call here).
         history_text = ""
         if req.history:
             tail = req.history[-8:]
@@ -145,25 +205,30 @@ async def lumina_chat(req: ChatRequest):
             history_text = "Recent exchange:\n" + "\n".join(lines) + "\n\n"
 
         composed = f"{prefix}{history_text}User: {req.message}"
-
         user_message = UserMessage(text=composed)
         reply = await chat.send_message(user_message)
 
-        # Persist turn
         await db.lumina_messages.insert_one({
             "id": str(uuid.uuid4()),
             "session_id": req.session_id,
             "user_message": req.message,
             "ai_reply": reply,
+            "intent": intent,
+            "model": f"{provider}/{model}",
             "user_name": req.user_name,
             "memory": req.memory,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
 
-        return ChatResponse(reply=reply, session_id=req.session_id)
+        return ChatResponse(
+            reply=reply,
+            session_id=req.session_id,
+            intent=intent,
+            model=f"{provider}/{model}",
+        )
 
     except Exception as e:
-        logger.error(f"Lumina chat error: {e}")
+        logger.error(f"Lumina chat error ({intent}): {e}")
         raise HTTPException(status_code=500, detail=f"Signal lost: {str(e)}")
 
 
@@ -200,6 +265,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 
 @app.on_event("shutdown")

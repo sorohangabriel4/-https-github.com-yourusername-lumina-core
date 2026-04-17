@@ -131,7 +131,9 @@ function generateLocal(
 // ---------- component ----------
 export default function LuminaCore() {
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState<{ role: "user" | "ai"; text: string }[]>([]);
+  const [messages, setMessages] = useState<
+    { role: "user" | "ai"; text: string; intent?: string; model?: string }[]
+  >([]);
   const [name, setName] = useState<string | null>(null);
   const [premium, setPremium] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
@@ -343,9 +345,10 @@ export default function LuminaCore() {
     });
   };
 
-  // deep signal call — with timeout + cancellation
-  const callDeepSignal = async (text: string): Promise<string> => {
-    // cancel any in-flight request
+  // deep signal call — returns reply + routing metadata
+  const callDeepSignal = async (
+    text: string
+  ): Promise<{ reply: string; intent?: string; model?: string }> => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -367,7 +370,7 @@ export default function LuminaCore() {
       });
       if (!res.ok) throw new Error("signal lost");
       const data = await res.json();
-      return data.reply as string;
+      return { reply: data.reply, intent: data.intent, model: data.model };
     } finally {
       clearTimeout(timeoutId);
       if (abortRef.current === controller) abortRef.current = null;
@@ -403,16 +406,21 @@ export default function LuminaCore() {
       !premium && nextAfterUser.length >= 10 && nextAfterUser.length % 10 === 0;
 
     let response: string;
+    let intent: string | undefined;
+    let model: string | undefined;
     try {
       if (premium) {
-        response = await callDeepSignal(raw);
+        const result = await callDeepSignal(raw);
+        response = result.reply;
+        intent = result.intent;
+        model = result.model;
       } else {
-        // instant — no artificial delay
         response = generateLocal(raw, name, saveName);
+        intent = "local";
       }
     } catch (err: any) {
-      // Network recovery: never "die" — fall back to local intelligence
       const localFallback = generateLocal(raw, name, saveName);
+      intent = "local";
       if (err?.name === "AbortError") {
         response = `${localFallback}\n\n(signal slow — local layer answered)`;
       } else {
@@ -422,7 +430,7 @@ export default function LuminaCore() {
 
     setThinking(false);
 
-    const aiMsg = { role: "ai" as const, text: response };
+    const aiMsg = { role: "ai" as const, text: response, intent, model };
     const finalMsgs = trimMessages([...nextAfterUser, aiMsg]);
     setMessages(finalMsgs);
     saveChat(finalMsgs);
@@ -623,9 +631,16 @@ export default function LuminaCore() {
               style={m.role === "user" ? styles.userBubble : styles.aiBubble}
               testID={`msg-${i}`}
             >
-              <Text style={m.role === "user" ? styles.userLabel : styles.aiLabel}>
-                {m.role === "user" ? "> YOU" : "🧠 LUMINA"}
-              </Text>
+              <View style={styles.labelRow}>
+                <Text style={m.role === "user" ? styles.userLabel : styles.aiLabel}>
+                  {m.role === "user" ? "> YOU" : "🧠 LUMINA"}
+                </Text>
+                {m.role === "ai" && m.intent && m.intent !== "local" && (
+                  <Text style={styles.intentTag} testID={`intent-${i}`}>
+                    · {m.intent.toUpperCase()}
+                  </Text>
+                )}
+              </View>
               <Text style={m.role === "user" ? styles.userText : styles.aiText}>
                 {m.text}
               </Text>
@@ -910,6 +925,21 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     marginBottom: 4,
     opacity: 0.8,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 4,
+  },
+  intentTag: {
+    color: "#ff9eff",
+    fontSize: 9,
+    letterSpacing: 2,
+    opacity: 0.85,
+    marginLeft: 6,
+    textShadowColor: "#ff9eff",
+    textShadowRadius: 6,
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   aiText: {

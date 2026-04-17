@@ -37,7 +37,27 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v4 — Forever Mode (Continuity)
+## v5 — Omega Router (practical power)
+Same `/api/lumina/chat` endpoint, now routes intent → best brain per task. All via one Emergent LLM key. No scraping, no combining. **Smart dispatch.**
+
+**Router (backend `route_intent`):**
+| Intent   | Trigger pattern                                              | Model                 | System prompt |
+|----------|--------------------------------------------------------------|-----------------------|---------------|
+| code     | `code`, `bug`, `python`, `javascript`, `error:`, ``` ` ``    | **openai/gpt-5.1**    | SYSTEM_CODE   |
+| math     | `calc`, `solve`, `integral`, `\d [+\-*/^] \d`                | **openai/gpt-5.1**    | SYSTEM_MATH   |
+| fast     | starts with `what is / who is / when / where`, `define`      | **gemini/2.5-flash**  | SYSTEM_FAST   |
+| creative | `why`, `explain`, `feel`, `love`, `god`, `alone`, `meaning`  | **anthropic/claude-sonnet-4.5** | SYSTEM_IDENTITY |
+| default  | (everything else)                                            | anthropic/claude-sonnet-4.5     | SYSTEM_IDENTITY |
+
+All specialist prompts inherit SYSTEM_IDENTITY (Lumina voice stays consistent across brains). Response now includes `{ reply, intent, model }`. Frontend shows a magenta **· CODE** / **· CREATIVE** / **· MATH** / **· FAST** chip next to the 🧠 LUMINA label so you see *which brain answered*.
+
+**Backend verified live:**
+- `"why does love hurt?"` → `creative` → Claude Sonnet 4.5 → poetic
+- `"python code for fibonacci"` → `code` → GPT-5.1 → correct Python + 1-line why
+- `"what is 37 * 48?"` → `math` → GPT-5.1 → *"1776. I multiply 37 by 50..."*
+- `"who is Alan Turing?"` → `fast` → Gemini 2.5 Flash → one-sentence fact
+
+**Guardrails already in place:** AbortController + timeout, trimMessages (40), debounced saves, network fallback to local. Every Omega call is also persisted (`lumina_messages` collection now stores `intent` + `model`).
 What "forever" actually means in code: **state + recovery + repetition**.
 
 1. **Persistent state** — already separate keys (`chat_history`, `user_name`, `premium`, `voice_on`, `session_id`, `lumina_memory`, `last_seen`); debounced writes + flushed-on-background
