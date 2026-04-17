@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -11,7 +11,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// Conditional native import — not loaded on web
 let WebView: any = null;
 if (Platform.OS !== "web") {
   try {
@@ -22,60 +21,74 @@ if (Platform.OS !== "web") {
   }
 }
 
-// Inline HTML engine — bundled directly so it works offline in the APK.
-// Kept as a template string to avoid Metro HTML-loader requirements.
+// 🧬 SHADER CORE — WebGL fragment shader field.
+// GPU-parallel, 60fps, touch-lens distortion, hash-seeded frequencies + glow.
 const ENGINE_HTML = `<!DOCTYPE html>
 <html><head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
-<title>LUMINA Ω ENGINE</title>
-<style>
-html,body{margin:0;padding:0;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
-canvas{display:block}
-</style></head><body>
-<canvas id="c"></canvas>
-<script>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}canvas{display:block}</style>
+</head><body><canvas id="gl"></canvas><script>
 let ACTIVATION_HASH = "__HASH__";
 function hashToFloat(h){const s=String(h||"73b19513e1dab7ac").slice(0,8).padEnd(8,"0");return parseInt(s,16)/0xffffffff;}
 let seed = hashToFloat(ACTIVATION_HASH);
-const canvas=document.getElementById("c");
-const ctx=canvas.getContext("2d");
-let W,H;
-function resize(){W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;}
+const canvas=document.getElementById("gl");
+const gl=canvas.getContext("webgl",{antialias:false,preserveDrawingBuffer:true})||canvas.getContext("experimental-webgl");
+function resize(){canvas.width=window.innerWidth;canvas.height=window.innerHeight;gl.viewport(0,0,canvas.width,canvas.height);}
 resize();window.addEventListener("resize",resize);
-let t=0,touchX=0,touchY=0,touchActive=false;
-function handleMove(x,y){touchX=x;touchY=y;touchActive=true;}
-function handleEnd(){touchActive=false;}
-canvas.addEventListener("touchmove",e=>{const t0=e.touches[0];if(t0)handleMove(t0.clientX,t0.clientY);},{passive:true});
-canvas.addEventListener("touchstart",e=>{const t0=e.touches[0];if(t0)handleMove(t0.clientX,t0.clientY);},{passive:true});
-canvas.addEventListener("touchend",handleEnd);
-canvas.addEventListener("mousemove",e=>handleMove(e.clientX,e.clientY));
-canvas.addEventListener("mouseleave",handleEnd);
-function field(nx,ny,t,seed){return Math.sin(3*nx+t+seed*5)+Math.cos(3*ny-t+seed*3)+Math.sin(nx*ny*4+seed*10);}
-const hueShift=Math.floor(seed*40);
-function getColor(v){const c=Math.max(0,Math.min(255,Math.floor((v+2)*64)));return [0,Math.min(255,c+hueShift),255];}
-function draw(){
-  t+=0.03;
-  const img=ctx.createImageData(W,H);
-  const data=img.data;
-  for(let x=0;x<W;x+=2){
-    for(let y=0;y<H;y+=2){
-      let nx=(x-W/2)/120, ny=(y-H/2)/120;
-      if(touchActive){
-        const dx=(x-touchX)/W, dy=(y-touchY)/H, dist=Math.sqrt(dx*dx+dy*dy)+0.001;
-        nx+=dx/dist*2; ny+=dy/dist*2;
-      }
-      const v=field(nx,ny,t,seed);
-      const [r,g,b]=getColor(v);
-      const i=(y*W+x)*4;
-      data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;
-      data[i+4]=r;data[i+5]=g;data[i+6]=b;data[i+7]=255;
-      const i2=((y+1)*W+x)*4;
-      data[i2]=r;data[i2+1]=g;data[i2+2]=b;data[i2+3]=255;
-      data[i2+4]=r;data[i2+5]=g;data[i2+6]=b;data[i2+7]=255;
-    }
+const vertexSrc="attribute vec2 position;void main(){gl_Position=vec4(position,0.0,1.0);}";
+const fragmentSrc=\`precision mediump float;
+uniform float u_time; uniform vec2 u_res; uniform float u_seed;
+uniform vec2 u_touch; uniform float u_touchOn;
+void main(){
+  vec2 uv=gl_FragCoord.xy/u_res.xy;
+  vec2 p=(uv-0.5)*4.0;
+  float t=u_time*0.5;
+  if(u_touchOn>0.5){
+    vec2 tp=(u_touch-0.5)*4.0;
+    vec2 d=p-tp;
+    float r=length(d)+0.001;
+    p+=(d/r)*0.6/(r+0.8);
   }
-  ctx.putImageData(img,0,0);
+  float freq=3.0+u_seed*2.0;
+  float v=sin(freq*p.x+t+u_seed*5.0)+cos(freq*p.y-t+u_seed*3.0)+sin(p.x*p.y*(4.0+u_seed*3.0));
+  float c=clamp((v+3.0)/6.0,0.0,1.0);
+  float g=c*(0.8+u_seed*0.4);
+  float b=0.85+u_seed*0.15;
+  gl_FragColor=vec4(0.0,g,b,1.0);
+}\`;
+function compile(type,src){const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);return sh;}
+const vs=compile(gl.VERTEX_SHADER,vertexSrc);
+const fs=compile(gl.FRAGMENT_SHADER,fragmentSrc);
+const program=gl.createProgram();
+gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.useProgram(program);
+const buffer=gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
+const posLoc=gl.getAttribLocation(program,"position");
+gl.enableVertexAttribArray(posLoc);
+gl.vertexAttribPointer(posLoc,2,gl.FLOAT,false,0,0);
+const u_time=gl.getUniformLocation(program,"u_time");
+const u_res=gl.getUniformLocation(program,"u_res");
+const u_seed=gl.getUniformLocation(program,"u_seed");
+const u_touch=gl.getUniformLocation(program,"u_touch");
+const u_touchOn=gl.getUniformLocation(program,"u_touchOn");
+let tx=0.5,ty=0.5,tOn=0;
+function setTouch(x,y){tx=x/canvas.width;ty=1.0-(y/canvas.height);tOn=1;}
+canvas.addEventListener("touchmove",e=>{const t=e.touches[0];if(t)setTouch(t.clientX,t.clientY);},{passive:true});
+canvas.addEventListener("touchstart",e=>{const t=e.touches[0];if(t)setTouch(t.clientX,t.clientY);},{passive:true});
+canvas.addEventListener("touchend",()=>{tOn=0;});
+canvas.addEventListener("mousemove",e=>setTouch(e.clientX,e.clientY));
+canvas.addEventListener("mouseleave",()=>{tOn=0;});
+const start=performance.now();
+function draw(){
+  const time=(performance.now()-start)/1000;
+  gl.uniform1f(u_time,time);
+  gl.uniform2f(u_res,canvas.width,canvas.height);
+  gl.uniform1f(u_seed,seed);
+  gl.uniform2f(u_touch,tx,ty);
+  gl.uniform1f(u_touchOn,tOn);
+  gl.drawArrays(gl.TRIANGLES,0,6);
   requestAnimationFrame(draw);
 }
 draw();
@@ -89,7 +102,7 @@ export default function SigilField() {
 
   useEffect(() => {
     AsyncStorage.getItem("activation_hash").then((h) => {
-      setHash(h || "73b19513e1dab7ac"); // default for free users
+      setHash(h || "73b19513e1dab7ac");
     });
   }, []);
 
@@ -106,7 +119,7 @@ export default function SigilField() {
   return (
     <View style={styles.container} testID="sigil-root">
       {Platform.OS === "web" ? (
-        // @ts-ignore — iframe is web-only
+        // @ts-ignore
         <iframe
           srcDoc={html}
           style={{
@@ -116,7 +129,7 @@ export default function SigilField() {
             backgroundColor: "#000",
           }}
           sandbox="allow-scripts allow-same-origin"
-          title="Lumina Field"
+          title="Lumina Field · Shader"
         />
       ) : WebView ? (
         <WebView
@@ -127,6 +140,8 @@ export default function SigilField() {
           javaScriptEnabled
           domStorageEnabled
           allowsInlineMediaPlayback
+          androidHardwareAccelerationDisabled={false}
+          mixedContentMode="always"
         />
       ) : (
         <View style={styles.fallback}>
@@ -144,13 +159,13 @@ export default function SigilField() {
             <Text style={styles.backText}>← core</Text>
           </TouchableOpacity>
           <Text style={styles.label}>
-            ⊕ FIELD · seed {hash.slice(0, 4)}
+            ⊕ FIELD · gl · seed {hash.slice(0, 4)}
           </Text>
-          <View style={{ width: 56 }} />
+          <View style={{ width: 80 }} />
         </View>
         <View style={{ flex: 1 }} />
         <Text style={styles.hint} testID="sigil-hint">
-          drag · the field responds to you
+          drag · the field bends toward you
         </Text>
       </SafeAreaView>
     </View>
