@@ -126,6 +126,7 @@ function mutate(g: Genome, rand: () => number, m: Metrics): Genome {
 // ── Singleton core ────────────────────────────────────────────────────
 class Core {
   genome: Genome = clone(DEFAULT_GENOME);
+  generation: number = 0; // visible proof of life
   private baseline: Genome = clone(DEFAULT_GENOME);
   private baselineScore: number = 0;
   private pendingCandidate: boolean = false;
@@ -137,6 +138,9 @@ class Core {
   private seedState: number = 1;
   private timer: ReturnType<typeof setInterval> | null = null;
   private started: boolean = false;
+  private paused: boolean = false;
+  private intervalMs: number = 15000;
+  private initPromise: Promise<void> | null = null;
 
   private freshMetrics(): Metrics {
     return { dwellMs: 0, touchMs: 0, fpsSamples: [], interrupts: 0, returns: 0 };
@@ -149,24 +153,30 @@ class Core {
   };
 
   async init(hash: string) {
-    this.hash = hash || "default";
-    this.seedState = hashToSeed(this.hash);
-    try {
-      const raw = await AsyncStorage.getItem(`lumina_genome_${this.hash}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.genome) {
-          this.genome = parsed.genome;
-          this.baseline = clone(parsed.genome);
-          this.baselineScore = typeof parsed.score === "number" ? parsed.score : 0;
-          this.history = Array.isArray(parsed.history) ? parsed.history.slice(-50) : [];
+    // guard against races from multiple call-sites (sigil + index + callback)
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = (async () => {
+      this.hash = hash || "default";
+      this.seedState = hashToSeed(this.hash);
+      try {
+        const raw = await AsyncStorage.getItem(`lumina_genome_${this.hash}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.genome) {
+            this.genome = parsed.genome;
+            this.baseline = clone(parsed.genome);
+            this.baselineScore = typeof parsed.score === "number" ? parsed.score : 0;
+            this.history = Array.isArray(parsed.history) ? parsed.history.slice(-50) : [];
+            this.generation = typeof parsed.generation === "number" ? parsed.generation : 0;
+            this.pendingCandidate = false; // loaded baseline, not a trial
+          }
         }
+      } catch {
+        // fall through to defaults
       }
-    } catch {
-      // fall through to defaults
-    }
-    // notify any listeners already attached
-    this.notify();
+      this.notify();
+    })();
+    return this.initPromise;
   }
 
   onChange(fn: Listener): () => void {
@@ -198,16 +208,31 @@ class Core {
 
   // ── Scheduler ──────────────────────────────────────────────────────
   start(intervalMs: number = 15000) {
+    this.intervalMs = intervalMs;
     if (this.started) return;
     this.started = true;
-    // seed baseline with an initial tick after a short warm-up
-    this.timer = setInterval(() => this.tick(), intervalMs);
+    this.paused = false;
+    this.timer = setInterval(() => {
+      if (!this.paused) this.tick();
+    }, intervalMs);
   }
 
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.started = false;
+    this.paused = false;
+  }
+
+  // Pause without losing state — for AppState background (battery saver).
+  pause() {
+    this.paused = true;
+    this.persist(); // snapshot on the way out
+  }
+
+  resume() {
+    if (!this.started) return;
+    this.paused = false;
   }
 
   private async persist() {
@@ -217,11 +242,15 @@ class Core {
         JSON.stringify({
           genome: this.genome,
           score: this.baselineScore,
+          generation: this.generation,
           history: this.history.slice(-50),
         })
       );
     } catch {}
   }
+
+  // External force-save (used from AppState change, on unmount, etc.)
+  async flush() { await this.persist(); }
 
   private checkpoint(score: number) {
     this.history.push({ t: Date.now(), g: clone(this.genome), s: score });
@@ -237,6 +266,7 @@ class Core {
         // candidate is at least as good → promote to baseline
         this.baseline = clone(this.genome);
         this.baselineScore = score;
+        this.generation += 1; // ✨ lineage grows only on accepted mutations
         this.checkpoint(score);
       } else {
         // regression → revert
@@ -267,8 +297,11 @@ class Core {
       genome: clone(this.genome),
       baseline: clone(this.baseline),
       baselineScore: this.baselineScore,
+      generation: this.generation,
       hash: this.hash,
       historyLen: this.history.length,
+      paused: this.paused,
+      running: this.started,
     };
   }
 }

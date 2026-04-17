@@ -224,6 +224,8 @@ document.addEventListener("message",(e)=>onHostMsg(e.data)); // RN WebView (Andr
 export default function SigilField() {
   const router = useRouter();
   const [hash, setHash] = useState<string | null>(null);
+  const [gen, setGen] = useState<number>(0);
+  const [score, setScore] = useState<number>(0);
   const webRef = useRef<any>(null);
   const iframeRef = useRef<any>(null);
   const dwellStartRef = useRef<number>(0);
@@ -232,22 +234,35 @@ export default function SigilField() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const h = (await AsyncStorage.getItem("activation_hash")) || "73b19513e1dab7ac";
+      let h = await AsyncStorage.getItem("activation_hash");
+      if (!h) h = await AsyncStorage.getItem("anonymous_id");
+      if (!h) h = "73b19513e1dab7ac"; // final fallback
       if (!mounted) return;
       setHash(h);
       await EvolutionCore.init(h);
       EvolutionCore.reportReturn();
-      EvolutionCore.start(15000); // 15s evolution window
+      EvolutionCore.start(15000); // idempotent — singleton guard inside
     })();
     dwellStartRef.current = Date.now();
     return () => {
       mounted = false;
-      // report dwell on exit
+      // report dwell but DO NOT stop — the core is app-global now
       const dwell = Date.now() - dwellStartRef.current;
       EvolutionCore.reportDwell(dwell);
-      EvolutionCore.stop();
+      EvolutionCore.flush();
     };
   }, []);
+
+  // ── HUD poll — updates gen + score every 2s (proof of life) ─────────
+  useEffect(() => {
+    if (!hash) return;
+    const id = setInterval(() => {
+      const s = EvolutionCore.snapshot();
+      setGen(s.generation);
+      setScore(s.baselineScore);
+    }, 2000);
+    return () => clearInterval(id);
+  }, [hash]);
 
   // ── Push genome → shader whenever it evolves ────────────────────────
   useEffect(() => {
@@ -356,7 +371,9 @@ export default function SigilField() {
           <Text style={styles.label}>
             ⊕ FIELD · gl · seed {hash.slice(0, 4)}
           </Text>
-          <View style={{ width: 80 }} />
+          <Text style={styles.genLabel} testID="sigil-gen">
+            gen {gen} · s {score.toFixed(2)}
+          </Text>
         </View>
         <View style={{ flex: 1 }} />
         <Text style={styles.hint} testID="sigil-hint">
@@ -395,6 +412,15 @@ const styles = StyleSheet.create({
     letterSpacing: 3,
     textShadowColor: "#00ffff",
     textShadowRadius: 6,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  genLabel: {
+    color: "#00ffff",
+    fontSize: 9,
+    letterSpacing: 2,
+    opacity: 0.55,
+    minWidth: 80,
+    textAlign: "right",
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   hint: {

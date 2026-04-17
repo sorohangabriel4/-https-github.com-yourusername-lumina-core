@@ -538,8 +538,17 @@ export default function LuminaCore() {
         if (memStr) setMemory(JSON.parse(memStr));
         if (ah) {
           setActivationHash(ah);
-          // 🧬 kick the evolution core (singleton — safe to call repeatedly)
+          // 🧬 premium user — evolve under their ritual seed
           try { await EvolutionCore.init(ah); EvolutionCore.start(15000); } catch {}
+        } else {
+          // 🧬 free user — still evolve, under a stable anonymous seed
+          // so the field tunes to them across sessions even before payment.
+          let anon = await AsyncStorage.getItem("anonymous_id");
+          if (!anon) {
+            anon = uid();
+            await AsyncStorage.setItem("anonymous_id", anon);
+          }
+          try { await EvolutionCore.init(anon); EvolutionCore.start(15000); } catch {}
         }
 
         let s = sid;
@@ -597,6 +606,8 @@ export default function LuminaCore() {
     const onChange = (state: AppStateStatus) => {
       if (state === "active") {
         AsyncStorage.setItem("last_seen", String(Date.now())).catch(() => {});
+        // 🧬 resume evolution loop
+        try { EvolutionCore.resume(); EvolutionCore.reportReturn(); } catch {}
       } else if (state === "background") {
         if (saveTimerRef.current) {
           clearTimeout(saveTimerRef.current);
@@ -606,6 +617,8 @@ export default function LuminaCore() {
           "chat_history",
           JSON.stringify(messages.slice(-MAX_MESSAGES))
         ).catch(() => {});
+        // 🧬 pause + snapshot genome to disk
+        try { EvolutionCore.pause(); } catch {}
       }
     };
     const sub = AppState.addEventListener("change", onChange);
@@ -993,6 +1006,8 @@ export default function LuminaCore() {
     setInput("");
     setInterimText("");
     Vibration.vibrate(30);
+    // 🧬 chat send = engagement signal (feeds evolution score)
+    try { EvolutionCore.reportTouch(400); } catch {}
 
     // passive memory capture
     const mood = detectMood(raw);
