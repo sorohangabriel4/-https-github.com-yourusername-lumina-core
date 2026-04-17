@@ -27,6 +27,7 @@ import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
 } from "@jamsch/expo-speech-recognition";
+import { EvolutionCore } from "../src/evolution";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const MAX_MESSAGES = 40;
@@ -535,7 +536,11 @@ export default function LuminaCore() {
         if (p === "true") setPremium(true);
         if (v === "false") setVoiceOn(false);
         if (memStr) setMemory(JSON.parse(memStr));
-        if (ah) setActivationHash(ah);
+        if (ah) {
+          setActivationHash(ah);
+          // 🧬 kick the evolution core (singleton — safe to call repeatedly)
+          try { await EvolutionCore.init(ah); EvolutionCore.start(15000); } catch {}
+        }
 
         let s = sid;
         if (!s) {
@@ -553,6 +558,7 @@ export default function LuminaCore() {
               if (ud.activation_hash) {
                 await AsyncStorage.setItem("activation_hash", ud.activation_hash);
                 setActivationHash(ud.activation_hash);
+                try { await EvolutionCore.init(ud.activation_hash); EvolutionCore.start(15000); } catch {}
               }
             }
           } catch {}
@@ -851,12 +857,20 @@ export default function LuminaCore() {
   const isSpeakingRef = useRef(false);
   const speakTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // rate varies subtly per user (hash-seeded): 0.90 – 1.00
+  // rate varies subtly per user (hash-seeded): 0.90 – 1.00.
+  // Evolution core refines this over time — we fall back if not initialized.
   const personalRate = (): number => {
+    const ev = EvolutionCore.getVoice?.();
+    if (ev && typeof ev.rate === "number") return ev.rate;
     if (!activationHash) return 0.95;
     const n = parseInt(activationHash.slice(0, 2), 16);
     if (isNaN(n)) return 0.95;
     return 0.9 + (n / 255) * 0.1;
+  };
+  const personalPitch = (): number => {
+    const ev = EvolutionCore.getVoice?.();
+    if (ev && typeof ev.pitch === "number") return ev.pitch;
+    return 1.05;
   };
 
   const _cancelSynth = () => {
@@ -883,6 +897,7 @@ export default function LuminaCore() {
     isSpeakingRef.current = true;
 
     const rate = personalRate();
+    const pitch = personalPitch();
 
     try {
       if (Platform.OS === "web") {
@@ -899,7 +914,7 @@ export default function LuminaCore() {
         }
         const utter = new Utter(trimmed);
         utter.lang = "en-US";
-        utter.pitch = 1.05;
+        utter.pitch = pitch;
         utter.rate = rate;
         utter.onend = () => { isSpeakingRef.current = false; };
         utter.onerror = () => { isSpeakingRef.current = false; };
@@ -910,7 +925,7 @@ export default function LuminaCore() {
       // 📱 Native path
       Speech.speak(trimmed, {
         language: "en-US",
-        pitch: 1.05,
+        pitch,
         rate,
         onDone: () => { isSpeakingRef.current = false; },
         onError: () => { isSpeakingRef.current = false; },
@@ -1144,6 +1159,12 @@ export default function LuminaCore() {
 
   const startListening = async () => {
     try {
+      // 🧬 Evolution signal — if the mic fires while Lumina is still speaking,
+      // that's a real user interrupt. Feed it into the evolution loop so the
+      // voice rate/pitch self-tune over time.
+      if (isSpeakingRef.current) {
+        try { EvolutionCore.reportInterrupt(); } catch {}
+      }
       // silence any current Lumina voice first
       Speech.stop();
       const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();

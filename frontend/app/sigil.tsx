@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { EvolutionCore, Genome } from "../src/evolution";
 
 let WebView: any = null;
 if (Platform.OS !== "web") {
@@ -22,7 +23,9 @@ if (Platform.OS !== "web") {
 }
 
 // 🧬 SHADER CORE — WebGL fragment shader field.
-// GPU-parallel, 60fps, touch-lens distortion, hash-seeded frequencies + glow.
+// GPU-parallel, 60fps. Uniforms are driven by the EVOLUTION GENOME
+// (freq / warp / noise / heartbeat / breath) so the field tunes itself
+// over hours based on real user signals.
 const ENGINE_HTML = `<!DOCTYPE html>
 <html><head>
 <meta charset="UTF-8" />
@@ -32,45 +35,60 @@ const ENGINE_HTML = `<!DOCTYPE html>
 let ACTIVATION_HASH = "__HASH__";
 function hashToFloat(h){const s=String(h||"73b19513e1dab7ac").slice(0,8).padEnd(8,"0");return parseInt(s,16)/0xffffffff;}
 let seed = hashToFloat(ACTIVATION_HASH);
+
+// 🧬 GENOME — live tunables. Updated by evolution loop via postMessage.
+let G = { freq: 3.0, warp: 4.0, noise: 0.2, hbRate: 1.15, breathRate: 0.22 };
+
 const canvas=document.getElementById("gl");
 const gl=canvas.getContext("webgl",{antialias:false,preserveDrawingBuffer:true})||canvas.getContext("experimental-webgl");
 function resize(){canvas.width=window.innerWidth;canvas.height=window.innerHeight;gl.viewport(0,0,canvas.width,canvas.height);}
 resize();window.addEventListener("resize",resize);
+
 const vertexSrc="attribute vec2 position;void main(){gl_Position=vec4(position,0.0,1.0);}";
 const fragmentSrc=\`precision mediump float;
-uniform float u_time; uniform vec2 u_res; uniform float u_seed;
-uniform vec2 u_touch; uniform float u_touchOn;
+uniform float u_time;
+uniform vec2  u_res;
+uniform float u_seed;
+uniform vec2  u_touch;
+uniform float u_touchOn;
+uniform float u_freq;
+uniform float u_warp;
+uniform float u_noise;
+uniform float u_hbRate;
+uniform float u_breathRate;
 void main(){
   vec2 uv=gl_FragCoord.xy/u_res.xy;
 
-  // 🫀 heartbeat — "lub-DUB" pattern, not a smooth sine (~69 BPM)
-  float hb1 = pow(max(0.0, sin(u_time * 1.15)), 8.0);
-  float hb2 = pow(max(0.0, sin(u_time * 1.15 + 0.35)), 14.0) * 0.55;
+  // 🫀 heartbeat — "lub-DUB" pattern (evolves with u_hbRate ~ BPM)
+  float hb1 = pow(max(0.0, sin(u_time * u_hbRate)), 8.0);
+  float hb2 = pow(max(0.0, sin(u_time * u_hbRate + 0.35)), 14.0) * 0.55;
   float heartbeat = hb1 + hb2;
 
-  // 🌬 breath — slow, slightly asymmetric inhale/exhale
-  float breathPhase = sin(u_time * 0.22);
+  // 🌬 breath — slow, asymmetric inhale/exhale
+  float breathPhase = sin(u_time * u_breathRate);
   float breath = 1.0 + breathPhase * 0.07 + sin(u_time * 0.131 + 1.3) * 0.015;
 
-  vec2 p=(uv-0.5)*4.0*breath;
+  vec2 p=(uv-0.5) * u_warp * breath;
   float t=u_time*0.5;
   if(u_touchOn>0.5){
-    vec2 tp=(u_touch-0.5)*4.0;
+    vec2 tp=(u_touch-0.5)*u_warp;
     vec2 d=p-tp;
     float r=length(d)+0.001;
     p+=(d/r)*0.6/(r+0.8);
   }
-  float freq=3.0+u_seed*2.0;
-  float v=sin(freq*p.x+t+u_seed*5.0)+cos(freq*p.y-t+u_seed*3.0)+sin(p.x*p.y*(4.0+u_seed*3.0));
+  float freq = u_freq + u_seed * 2.0;
+  float v = sin(freq*p.x+t+u_seed*5.0)
+          + cos(freq*p.y-t+u_seed*3.0)
+          + sin(p.x*p.y*(4.0+u_seed*3.0));
 
-  // 💠 micro-imperfection — breaks the sine's perfection so the loop disappears
-  v += sin(p.x*3.1 + u_time*0.7)  * 0.04;
-  v += cos(p.y*2.3 - u_time*0.41) * 0.03;
-  v += sin((p.x+p.y)*1.7 + u_time*0.233) * 0.025;
+  // 💠 imperfection — u_noise scales the broken-perfection layers.
+  // u_noise default = 0.2, amplified ×5 so the current feel is preserved.
+  float nAmp = u_noise * 5.0;
+  v += sin(p.x*3.1 + u_time*0.7)         * 0.04 * nAmp;
+  v += cos(p.y*2.3 - u_time*0.41)        * 0.03 * nAmp;
+  v += sin((p.x+p.y)*1.7 + u_time*0.233) * 0.025 * nAmp;
 
   float c=clamp((v+3.0)/6.0,0.0,1.0);
-
-  // heartbeat subtly modulates brightness — field breathes light
   c = c * (0.86 + heartbeat * 0.10);
 
   float g=c*(0.8+u_seed*0.4);
@@ -88,42 +106,196 @@ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),
 const posLoc=gl.getAttribLocation(program,"position");
 gl.enableVertexAttribArray(posLoc);
 gl.vertexAttribPointer(posLoc,2,gl.FLOAT,false,0,0);
-const u_time=gl.getUniformLocation(program,"u_time");
-const u_res=gl.getUniformLocation(program,"u_res");
-const u_seed=gl.getUniformLocation(program,"u_seed");
-const u_touch=gl.getUniformLocation(program,"u_touch");
-const u_touchOn=gl.getUniformLocation(program,"u_touchOn");
-let tx=0.5,ty=0.5,tOn=0;
-function setTouch(x,y){tx=x/canvas.width;ty=1.0-(y/canvas.height);tOn=1;}
+
+const U = {
+  time:       gl.getUniformLocation(program,"u_time"),
+  res:        gl.getUniformLocation(program,"u_res"),
+  seed:       gl.getUniformLocation(program,"u_seed"),
+  touch:      gl.getUniformLocation(program,"u_touch"),
+  touchOn:    gl.getUniformLocation(program,"u_touchOn"),
+  freq:       gl.getUniformLocation(program,"u_freq"),
+  warp:       gl.getUniformLocation(program,"u_warp"),
+  noise:      gl.getUniformLocation(program,"u_noise"),
+  hbRate:     gl.getUniformLocation(program,"u_hbRate"),
+  breathRate: gl.getUniformLocation(program,"u_breathRate"),
+};
+
+// 🎯 Touch + Attention (inertia — field LEANS toward finger, not snaps)
+let targetX = 0.5, targetY = 0.5, targetOn = 0;
+let tx = 0.5, ty = 0.5, tOn = 0;
+function setTouch(x,y){
+  targetX = x/canvas.width;
+  targetY = 1.0 - (y/canvas.height);
+  targetOn = 1;
+}
 canvas.addEventListener("touchmove",e=>{const t=e.touches[0];if(t)setTouch(t.clientX,t.clientY);},{passive:true});
 canvas.addEventListener("touchstart",e=>{const t=e.touches[0];if(t)setTouch(t.clientX,t.clientY);},{passive:true});
-canvas.addEventListener("touchend",()=>{tOn=0;});
+canvas.addEventListener("touchend",()=>{targetOn=0;});
 canvas.addEventListener("mousemove",e=>setTouch(e.clientX,e.clientY));
-canvas.addEventListener("mouseleave",()=>{tOn=0;});
+canvas.addEventListener("mouseleave",()=>{targetOn=0;});
+
+// 📊 Touch-time accumulator (reported to evolution host)
+let touchMsWindow = 0;
+let lastFrameMs = performance.now();
+let fpsAccum = 0, fpsFrames = 0;
+
+// 📡 Send messages back to host (both iframe parent & React Native WebView)
+function sendHost(obj){
+  try{
+    const msg = JSON.stringify(obj);
+    if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {
+      window.ReactNativeWebView.postMessage(msg);
+    } else if (window.parent && window.parent !== window) {
+      window.parent.postMessage(msg, "*");
+    }
+  }catch(_){}
+}
+
 const start=performance.now();
 function draw(){
-  const time=(performance.now()-start)/1000;
-  gl.uniform1f(u_time,time);
-  gl.uniform2f(u_res,canvas.width,canvas.height);
-  gl.uniform1f(u_seed,seed);
-  gl.uniform2f(u_touch,tx,ty);
-  gl.uniform1f(u_touchOn,tOn);
+  const now = performance.now();
+  const dt = now - lastFrameMs;
+  lastFrameMs = now;
+
+  // 🎯 Attention inertia — smooth, "it's tracking you" feel
+  tx += (targetX - tx) * 0.08;
+  ty += (targetY - ty) * 0.08;
+  // touchOn also eases (0↔1) so release isn't instant
+  tOn += (targetOn - tOn) * 0.12;
+  if (targetOn > 0.5 && dt > 0 && dt < 200) touchMsWindow += dt;
+
+  // FPS accumulator (sample every ~1s)
+  const fps = dt > 0 ? 1000 / dt : 60;
+  fpsAccum += fps; fpsFrames += 1;
+
+  const time=(now-start)/1000;
+  gl.uniform1f(U.time,time);
+  gl.uniform2f(U.res,canvas.width,canvas.height);
+  gl.uniform1f(U.seed,seed);
+  gl.uniform2f(U.touch,tx,ty);
+  gl.uniform1f(U.touchOn,tOn);
+  gl.uniform1f(U.freq,G.freq);
+  gl.uniform1f(U.warp,G.warp);
+  gl.uniform1f(U.noise,G.noise);
+  gl.uniform1f(U.hbRate,G.hbRate);
+  gl.uniform1f(U.breathRate,G.breathRate);
   gl.drawArrays(gl.TRIANGLES,0,6);
   requestAnimationFrame(draw);
 }
 draw();
-window.LUMINA_ENGINE={setHash:(h)=>{ACTIVATION_HASH=h;seed=hashToFloat(h);}};
-window.addEventListener("message",(e)=>{try{const d=typeof e.data==="string"?JSON.parse(e.data):e.data;if(d&&d.type==="setHash"&&d.hash){ACTIVATION_HASH=d.hash;seed=hashToFloat(d.hash);}}catch(_){}});
+
+// 📊 Stream telemetry to host every 2 seconds
+setInterval(function(){
+  const avgFps = fpsFrames > 0 ? fpsAccum/fpsFrames : 60;
+  sendHost({ type: "telemetry", fps: avgFps, touchMs: touchMsWindow });
+  fpsAccum = 0; fpsFrames = 0; touchMsWindow = 0;
+}, 2000);
+
+// 🧬 Receive genome updates from host
+function applyGenome(g){
+  if (!g || typeof g !== "object") return;
+  if (g.shader) {
+    if (typeof g.shader.freq  === "number") G.freq  = g.shader.freq;
+    if (typeof g.shader.warp  === "number") G.warp  = g.shader.warp;
+    if (typeof g.shader.noise === "number") G.noise = g.shader.noise;
+  }
+  if (g.timing) {
+    if (typeof g.timing.heartbeat === "number") G.hbRate     = g.timing.heartbeat;
+    if (typeof g.timing.breath    === "number") G.breathRate = g.timing.breath;
+  }
+}
+
+window.LUMINA_ENGINE = {
+  setHash: (h) => { ACTIVATION_HASH = h; seed = hashToFloat(h); },
+  setGenome: applyGenome
+};
+function onHostMsg(raw){
+  try{
+    const d = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!d) return;
+    if (d.type === "setHash" && d.hash){ ACTIVATION_HASH = d.hash; seed = hashToFloat(d.hash); }
+    if (d.type === "genome" && d.genome){ applyGenome(d.genome); }
+  }catch(_){}
+}
+window.addEventListener("message",(e)=>onHostMsg(e.data));
+document.addEventListener("message",(e)=>onHostMsg(e.data)); // RN WebView (Android)
 </script></body></html>`;
 
 export default function SigilField() {
   const router = useRouter();
   const [hash, setHash] = useState<string | null>(null);
+  const webRef = useRef<any>(null);
+  const iframeRef = useRef<any>(null);
+  const dwellStartRef = useRef<number>(0);
 
+  // ── Load user hash + init evolution core ────────────────────────────
   useEffect(() => {
-    AsyncStorage.getItem("activation_hash").then((h) => {
-      setHash(h || "73b19513e1dab7ac");
-    });
+    let mounted = true;
+    (async () => {
+      const h = (await AsyncStorage.getItem("activation_hash")) || "73b19513e1dab7ac";
+      if (!mounted) return;
+      setHash(h);
+      await EvolutionCore.init(h);
+      EvolutionCore.reportReturn();
+      EvolutionCore.start(15000); // 15s evolution window
+    })();
+    dwellStartRef.current = Date.now();
+    return () => {
+      mounted = false;
+      // report dwell on exit
+      const dwell = Date.now() - dwellStartRef.current;
+      EvolutionCore.reportDwell(dwell);
+      EvolutionCore.stop();
+    };
+  }, []);
+
+  // ── Push genome → shader whenever it evolves ────────────────────────
+  useEffect(() => {
+    if (!hash) return;
+    const pushGenome = (g: Genome) => {
+      const payload = JSON.stringify({ type: "genome", genome: g });
+      if (Platform.OS === "web") {
+        try {
+          iframeRef.current?.contentWindow?.postMessage(payload, "*");
+        } catch {}
+      } else if (webRef.current?.postMessage) {
+        try { webRef.current.postMessage(payload); } catch {}
+      } else if (webRef.current?.injectJavaScript) {
+        try {
+          webRef.current.injectJavaScript(
+            `(function(){try{window.LUMINA_ENGINE && window.LUMINA_ENGINE.setGenome(${JSON.stringify(
+              g
+            )});}catch(_){}})();true;`
+          );
+        } catch {}
+      }
+    };
+    const unsub = EvolutionCore.onChange(pushGenome);
+    return unsub;
+  }, [hash]);
+
+  // ── Telemetry handler (from shader) ─────────────────────────────────
+  const handleTelemetry = (raw: string) => {
+    try {
+      const d = JSON.parse(raw);
+      if (d?.type === "telemetry") {
+        if (typeof d.fps === "number") EvolutionCore.reportFps(d.fps);
+        if (typeof d.touchMs === "number") EvolutionCore.reportTouch(d.touchMs);
+      }
+    } catch {}
+  };
+
+  // Web: listen for iframe postMessage
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const listener = (e: any) => {
+      if (typeof e.data === "string") handleTelemetry(e.data);
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("message", listener);
+      return () => window.removeEventListener("message", listener);
+    }
+    return undefined;
   }, []);
 
   if (!hash) {
@@ -141,6 +313,7 @@ export default function SigilField() {
       {Platform.OS === "web" ? (
         // @ts-ignore
         <iframe
+          ref={iframeRef}
           srcDoc={html}
           style={{
             border: 0,
@@ -153,6 +326,7 @@ export default function SigilField() {
         />
       ) : WebView ? (
         <WebView
+          ref={webRef}
           originWhitelist={["*"]}
           source={{ html }}
           style={styles.webview}
@@ -162,6 +336,7 @@ export default function SigilField() {
           allowsInlineMediaPlayback
           androidHardwareAccelerationDisabled={false}
           mixedContentMode="always"
+          onMessage={(e: any) => handleTelemetry(e?.nativeEvent?.data)}
         />
       ) : (
         <View style={styles.fallback}>
@@ -185,7 +360,7 @@ export default function SigilField() {
         </View>
         <View style={{ flex: 1 }} />
         <Text style={styles.hint} testID="sigil-hint">
-          drag · the field bends toward you
+          drag · the field leans toward you
         </Text>
       </SafeAreaView>
     </View>

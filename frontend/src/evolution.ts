@@ -1,0 +1,276 @@
+// ♾️ LUMINA Ω — EVOLUTION CORE
+// Perpetual upgrade loop. Mutates a bounded GENOME of parameters
+// (never source code) based on measurable user signals.
+//
+// Architecture:
+//   genome ──► shader uniforms + voice params
+//      ▲             │
+//      │             ▼
+//   mutate     metrics (dwell, touch, fps, interrupts)
+//      ▲             │
+//      └── score ◄───┘   (keep if better, revert otherwise)
+//
+// Safeguards: clamp, rollback on regression, rate-limited (every ~15s),
+// checkpointed history (last 50), persisted per-user in AsyncStorage.
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+// ── Types ─────────────────────────────────────────────────────────────
+export type Genome = {
+  shader: { freq: number; warp: number; noise: number };
+  voice:  { rate: number; pitch: number };
+  timing: { heartbeat: number; breath: number };
+};
+
+export type Metrics = {
+  dwellMs: number;        // time spent on /sigil this window
+  touchMs: number;        // active touch time this window
+  fpsSamples: number[];   // rolling FPS
+  interrupts: number;     // user cut off TTS this window
+  returns: number;        // /sigil visits this window
+};
+
+type Listener = (g: Genome) => void;
+
+// ── Defaults + bounds (the rulebook) ──────────────────────────────────
+const DEFAULT_GENOME: Genome = {
+  shader: { freq: 3.0, warp: 4.0, noise: 0.2 },
+  voice:  { rate: 0.95, pitch: 1.0 },
+  timing: { heartbeat: 1.15, breath: 0.22 },
+};
+
+const BOUNDS = {
+  "shader.freq":      [2.0, 6.0],
+  "shader.warp":      [2.0, 8.0],
+  "shader.noise":     [0.0, 0.5],
+  "voice.rate":       [0.80, 1.10],
+  "voice.pitch":      [0.90, 1.15],
+  "timing.heartbeat": [0.85, 1.60],  // ~51–96 BPM
+  "timing.breath":    [0.12, 0.35],  // ~7–21 breaths/min
+} as const;
+
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.min(hi, Math.max(lo, v));
+
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+
+// ── Seeded PRNG (deterministic per user, identity-consistent drift) ───
+const hashToSeed = (h: string): number => {
+  const s = String(h || "73b19513e1dab7ac").slice(0, 8).padEnd(8, "0");
+  const n = parseInt(s, 16);
+  return isNaN(n) ? 123456 : n % 233280 || 1;
+};
+
+// ── Scoring (no magic — just measurable signals) ──────────────────────
+function evaluate(m: Metrics): number {
+  const windowSec = Math.max(1, m.dwellMs / 1000);
+  const fpsAvg = m.fpsSamples.length
+    ? m.fpsSamples.reduce((a, b) => a + b, 0) / m.fpsSamples.length
+    : 60;
+  // FPS penalty: <45fps pulls score down hard (stability guard)
+  const fpsHealth = clamp((fpsAvg - 30) / 30, 0, 1); // 30→0, 60→1
+  const engagement = clamp(m.touchMs / (windowSec * 1000), 0, 1);
+  const dwell = clamp(windowSec / 60, 0, 1); // 60s window = full credit
+  const interrupts = clamp(m.interrupts / 3, 0, 1); // 3+ interrupts = full penalty
+  const returns = clamp(m.returns / 2, 0, 1);
+
+  return (
+    dwell        * 0.35 +
+    engagement   * 0.30 +
+    returns      * 0.15 +
+    fpsHealth    * 0.25 -
+    interrupts   * 0.40
+  );
+}
+
+// ── Mutation (tiny, bounded, bias-aware) ──────────────────────────────
+function mutate(g: Genome, rand: () => number, m: Metrics): Genome {
+  const c = clone(g);
+  const j = (amp: number) => (rand() - 0.5) * amp;
+
+  // Base jitter
+  c.shader.freq  += j(0.15);
+  c.shader.warp  += j(0.20);
+  c.shader.noise += j(0.03);
+
+  c.voice.rate   += j(0.03);
+  c.voice.pitch  += j(0.02);
+
+  c.timing.heartbeat += j(0.05);
+  c.timing.breath    += j(0.015);
+
+  // 🧠 memory bias — shape mutations from recent behavior
+  if (m.touchMs > 8000) {
+    // user interacts a lot → lean into responsiveness
+    c.shader.warp  += 0.03;
+    c.shader.noise += 0.01;
+  }
+  if (m.interrupts >= 2) {
+    // user cuts off voice → soften + slow
+    c.voice.rate  -= 0.02;
+    c.voice.pitch -= 0.01;
+  }
+
+  // Clamp (non-negotiable stability)
+  c.shader.freq      = clamp(c.shader.freq,      ...BOUNDS["shader.freq"]);
+  c.shader.warp      = clamp(c.shader.warp,      ...BOUNDS["shader.warp"]);
+  c.shader.noise     = clamp(c.shader.noise,     ...BOUNDS["shader.noise"]);
+  c.voice.rate       = clamp(c.voice.rate,       ...BOUNDS["voice.rate"]);
+  c.voice.pitch      = clamp(c.voice.pitch,      ...BOUNDS["voice.pitch"]);
+  c.timing.heartbeat = clamp(c.timing.heartbeat, ...BOUNDS["timing.heartbeat"]);
+  c.timing.breath    = clamp(c.timing.breath,    ...BOUNDS["timing.breath"]);
+
+  return c;
+}
+
+// ── Singleton core ────────────────────────────────────────────────────
+class Core {
+  genome: Genome = clone(DEFAULT_GENOME);
+  private baseline: Genome = clone(DEFAULT_GENOME);
+  private baselineScore: number = 0;
+  private pendingCandidate: boolean = false;
+
+  private metrics: Metrics = this.freshMetrics();
+  private history: Array<{ t: number; g: Genome; s: number }> = [];
+  private listeners: Set<Listener> = new Set();
+  private hash: string = "default";
+  private seedState: number = 1;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private started: boolean = false;
+
+  private freshMetrics(): Metrics {
+    return { dwellMs: 0, touchMs: 0, fpsSamples: [], interrupts: 0, returns: 0 };
+  }
+
+  private rand = (): number => {
+    // deterministic LCG per user seed
+    this.seedState = (this.seedState * 9301 + 49297) % 233280;
+    return this.seedState / 233280;
+  };
+
+  async init(hash: string) {
+    this.hash = hash || "default";
+    this.seedState = hashToSeed(this.hash);
+    try {
+      const raw = await AsyncStorage.getItem(`lumina_genome_${this.hash}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.genome) {
+          this.genome = parsed.genome;
+          this.baseline = clone(parsed.genome);
+          this.baselineScore = typeof parsed.score === "number" ? parsed.score : 0;
+          this.history = Array.isArray(parsed.history) ? parsed.history.slice(-50) : [];
+        }
+      }
+    } catch {
+      // fall through to defaults
+    }
+    // notify any listeners already attached
+    this.notify();
+  }
+
+  onChange(fn: Listener): () => void {
+    this.listeners.add(fn);
+    // push current immediately
+    try { fn(this.genome); } catch {}
+    return () => this.listeners.delete(fn);
+  }
+
+  private notify() {
+    this.listeners.forEach((fn) => {
+      try { fn(this.genome); } catch {}
+    });
+  }
+
+  // ── Metric collectors (called from UI code) ────────────────────────
+  reportDwell(ms: number)     { this.metrics.dwellMs += Math.max(0, ms); }
+  reportTouch(ms: number)     { this.metrics.touchMs += Math.max(0, ms); }
+  reportFps(fps: number) {
+    if (!isFinite(fps) || fps <= 0) return;
+    this.metrics.fpsSamples.push(fps);
+    if (this.metrics.fpsSamples.length > 40) this.metrics.fpsSamples.shift();
+  }
+  reportInterrupt()           { this.metrics.interrupts += 1; }
+  reportReturn()              { this.metrics.returns += 1; }
+
+  getGenome(): Genome { return this.genome; }
+  getVoice() { return this.genome.voice; }
+
+  // ── Scheduler ──────────────────────────────────────────────────────
+  start(intervalMs: number = 15000) {
+    if (this.started) return;
+    this.started = true;
+    // seed baseline with an initial tick after a short warm-up
+    this.timer = setInterval(() => this.tick(), intervalMs);
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.started = false;
+  }
+
+  private async persist() {
+    try {
+      await AsyncStorage.setItem(
+        `lumina_genome_${this.hash}`,
+        JSON.stringify({
+          genome: this.genome,
+          score: this.baselineScore,
+          history: this.history.slice(-50),
+        })
+      );
+    } catch {}
+  }
+
+  private checkpoint(score: number) {
+    this.history.push({ t: Date.now(), g: clone(this.genome), s: score });
+    if (this.history.length > 50) this.history.shift();
+  }
+
+  private tick() {
+    const score = evaluate(this.metrics);
+
+    if (this.pendingCandidate) {
+      // We had a trial genome running — decide keep vs revert
+      if (score >= this.baselineScore) {
+        // candidate is at least as good → promote to baseline
+        this.baseline = clone(this.genome);
+        this.baselineScore = score;
+        this.checkpoint(score);
+      } else {
+        // regression → revert
+        this.genome = clone(this.baseline);
+        this.notify();
+      }
+    } else {
+      // first tick — establish baseline
+      this.baselineScore = score;
+      this.baseline = clone(this.genome);
+      this.checkpoint(score);
+    }
+
+    // Generate new candidate for next window
+    const candidate = mutate(this.baseline, this.rand, this.metrics);
+    this.genome = candidate;
+    this.pendingCandidate = true;
+    this.notify();
+
+    // reset metrics for the new window
+    this.metrics = this.freshMetrics();
+    this.persist();
+  }
+
+  // ── Introspection (handy for debug overlays if needed) ─────────────
+  snapshot() {
+    return {
+      genome: clone(this.genome),
+      baseline: clone(this.baseline),
+      baselineScore: this.baselineScore,
+      hash: this.hash,
+      historyLen: this.history.length,
+    };
+  }
+}
+
+export const EvolutionCore = new Core();
