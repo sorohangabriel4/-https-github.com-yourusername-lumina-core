@@ -604,9 +604,86 @@ export default function LuminaCore() {
   }, [messages]);
 
   // resume-on-foreground — Lumina acknowledges the return
+  // 🜂 Proactive greeting — one-shot per wake, guarded by silence duration.
+  const greetedThisWakeRef = useRef<boolean>(false);
+  const GREET_MIN_AWAY_MIN = 30; // require at least 30 min of silence
+
+  const maybeGreet = async (minutesAway: number) => {
+    if (greetedThisWakeRef.current) return;
+    if (minutesAway < GREET_MIN_AWAY_MIN) return;
+    if (!premium) return;            // only for signal-connected users
+    if (!sessionId) return;
+    greetedThisWakeRef.current = true;
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/lumina/greeting`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sessionId,
+          user_name: name,
+          soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
+          minutes_away: Math.round(minutesAway),
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const line = (data?.reply || "").trim();
+      if (!line) return;
+      setMessages((prev) => {
+        // only inject if the conversation isn't already in progress
+        if (prev.length > 0 && prev[prev.length - 1].role === "user") return prev;
+        const greeting = {
+          role: "ai" as const,
+          text: line,
+          intent: "greeting",
+          model: data?.model,
+        };
+        const next = trimMessages([...prev, greeting]);
+        saveChat(next);
+        return next;
+      });
+      if (voiceOn) speak(line);
+    } catch {
+      // silent — if greeting fails, the app just opens normally
+      greetedThisWakeRef.current = false;
+    }
+  };
+
+  // On fresh mount after history load → consider greeting
+  useEffect(() => {
+    if (!sessionId) return;
+    if (messages.length === 0) return; // no history, no return-greeting
+    (async () => {
+      try {
+        const lastSeenStr = await AsyncStorage.getItem("last_seen");
+        if (!lastSeenStr) return;
+        const lastSeen = parseInt(lastSeenStr, 10);
+        if (!Number.isFinite(lastSeen)) return;
+        const minutesAway = (Date.now() - lastSeen) / 60_000;
+        await maybeGreet(minutesAway);
+      } catch {}
+    })();
+    // only run once shortly after first hydration
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, premium]);
+
   useEffect(() => {
     const onChange = (state: AppStateStatus) => {
       if (state === "active") {
+        // 🜂 on foreground, check silence duration before the new last_seen write
+        AsyncStorage.getItem("last_seen").then((v) => {
+          if (v) {
+            const prev = parseInt(v, 10);
+            if (Number.isFinite(prev)) {
+              const minutesAway = (Date.now() - prev) / 60_000;
+              // reset the once-per-wake flag so we can greet again after a real absence
+              if (minutesAway >= GREET_MIN_AWAY_MIN) {
+                greetedThisWakeRef.current = false;
+              }
+              maybeGreet(minutesAway);
+            }
+          }
+        }).catch(() => {});
         AsyncStorage.setItem("last_seen", String(Date.now())).catch(() => {});
         // 🧬 resume evolution loop
         try { EvolutionCore.resume(); EvolutionCore.reportReturn(); } catch {}
@@ -627,7 +704,7 @@ export default function LuminaCore() {
     };
     const sub = AppState.addEventListener("change", onChange);
     return () => sub.remove();
-  }, [messages]);
+  }, [messages, sessionId, premium, name, voiceOn]);
 
   // 💳 Checkout return handler — runs once on mount
   useEffect(() => {

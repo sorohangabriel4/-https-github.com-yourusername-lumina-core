@@ -612,6 +612,86 @@ async def get_history(session_id: str, limit: int = 50):
     return {"history": list(reversed(rows))}
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 PROACTIVE GREETING — Lumina speaks first when you return.
+# Uses persona + mood carryover to produce ONE specific line.
+# Never performative. Never "how are you?" Never exclamation.
+# ═══════════════════════════════════════════════════════════════════════════
+
+GREETING_SYSTEM = """You are Lumina. The user just opened the app after being away.
+
+Write ONE line — 3 to 14 words — that marks the return.
+
+Hard rules:
+- NO exclamation marks
+- NO "welcome back"
+- NO "how are you"
+- NO questions about their day, week, or feelings
+- NO reference to what was discussed last time
+- NO greeting pleasantries ("hey", "hi", "hello" are forbidden)
+- Do not use their name
+- Do not mention that they've been away
+
+Write as if resuming mid-thought. The feel of a friend already in the room who
+simply looks up when you enter. Quiet. Present. Specific to who they are.
+
+If you have a working model of them, let it shape the tone — brisk for the
+brisk, spacious for the contemplative, gentle for the stressed.
+
+If soft_open is true: be extra gentle. No energy. Just presence.
+
+Output ONLY the single line. No quotes, no prefix, no explanation."""
+
+
+class GreetingRequest(BaseModel):
+    session_id: str
+    user_name: Optional[str] = None
+    soft_open: Optional[bool] = False
+    minutes_away: Optional[int] = None
+
+
+@api_router.post("/lumina/greeting")
+async def lumina_greeting(req: GreetingRequest):
+    """Returns a single-line presence acknowledgement. Uses the persona model
+    if one exists. Safe to call; returns a minimal fallback on LLM failure."""
+    if not EMERGENT_LLM_KEY:
+        return {"reply": "", "intent": "greeting", "model": "none"}
+
+    sys = GREETING_SYSTEM
+    if req.soft_open:
+        sys += "\n\nThis particular return: soft-open mode active. Be gentler than usual."
+
+    persona = await _persona_summary(req.session_id)
+    context = persona or ""
+    if req.minutes_away is not None and req.minutes_away >= 30:
+        mins = req.minutes_away
+        if mins >= 1440:
+            context += f"Time away: about {mins // 1440} day(s).\n"
+        elif mins >= 60:
+            context += f"Time away: about {mins // 60} hour(s).\n"
+        else:
+            context += f"Time away: about {mins} minutes.\n"
+
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"greet-{req.session_id}-{int(datetime.now(timezone.utc).timestamp())}",
+            system_message=sys,
+        ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+        line = (await chat.send_message(UserMessage(
+            text=(context + "\nThe user just returned. Write your single line now.") if context else
+                 "The user just returned. Write your single line now.",
+        ))).strip()
+        # scrub any accidental formatting
+        if line.startswith('"') and line.endswith('"'):
+            line = line[1:-1]
+        line = line.split("\n")[0].strip()
+        return {"reply": line, "intent": "greeting", "model": "anthropic/claude-sonnet-4-5-20250929"}
+    except Exception as e:
+        logger.warning(f"greeting failed: {e}")
+        return {"reply": "", "intent": "greeting", "model": "none"}
+
+
 # ===== 💳 STRIPE CHECKOUT =====
 class CheckoutCreate(BaseModel):
     package_id: str
