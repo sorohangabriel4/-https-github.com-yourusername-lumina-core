@@ -568,9 +568,8 @@ export default function LuminaCore() {
             ...loadedMsgs,
             { role: "ai" as const, text: greet },
           ]);
-          setTimeout(() => {
-            if (voiceOn) speak(greet);
-          }, 600);
+          // use queueSpeak — freezes `greet` at call time + cancels stacked timers
+          if (voiceOn) queueSpeak(greet, 600);
         }
         setMessages(openingMsgs);
         await AsyncStorage.setItem("last_seen", String(now));
@@ -651,10 +650,14 @@ export default function LuminaCore() {
     })();
     return () => {
       soundRef.current?.unloadAsync();
-      Speech.stop();
+      try { Speech.stop(); } catch {}
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
+      }
+      if (speakTimeoutRef.current) {
+        clearTimeout(speakTimeoutRef.current);
+        speakTimeoutRef.current = null;
       }
       abortRef.current?.abort();
     };
@@ -843,12 +846,13 @@ export default function LuminaCore() {
   // locked voice personality — hardened: guards empty text, wraps stop/speak,
   // uses a lock to prevent overlapping TTS calls from racing.
   const isSpeakingRef = useRef(false);
+  const speakTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const speak = (text?: string | null) => {
     if (!text || typeof text !== "string") return;
     const trimmed = text.trim();
     if (!trimmed) return;
     if (isSpeakingRef.current) {
-      // preempt — cut the previous utterance so the new one takes over cleanly
       try { Speech.stop(); } catch {}
     }
     isSpeakingRef.current = true;
@@ -871,6 +875,22 @@ export default function LuminaCore() {
     } catch {
       isSpeakingRef.current = false;
     }
+  };
+
+  // 🛡️ queueSpeak — freezes text at call time + cancels any pending speak timeout.
+  // Use this anywhere you'd normally wrap speak() in a setTimeout.
+  const queueSpeak = (text?: string | null, delayMs: number = 500) => {
+    // cancel any pending queued utterance (prevents stacking)
+    if (speakTimeoutRef.current) {
+      clearTimeout(speakTimeoutRef.current);
+      speakTimeoutRef.current = null;
+    }
+    const safe = String(text ?? "").trim();
+    if (!safe) return;
+    speakTimeoutRef.current = setTimeout(() => {
+      speakTimeoutRef.current = null;
+      speak(safe); // `safe` is frozen here — no stale closure
+    }, Math.max(0, delayMs));
   };
 
   // deep signal call — returns reply + routing metadata

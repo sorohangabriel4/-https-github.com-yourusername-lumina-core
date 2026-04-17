@@ -37,7 +37,34 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v13 — Voice Hardening 🛡️
+## v14 — queueSpeak (closure-safe TTS) 🕸️
+Killed the last voice race condition — the `setTimeout` → `speak` pattern in the continuity return-greeting.
+
+**The subtle bug that *could* bite:** if two return-greetings ever fired back-to-back (rapid reload, or future hot-path), you'd stack timeouts. Each would fire `speak()` with its own closure-captured `greet`. With TTS preempt semantics the first gets cut — but the stacked timer still fires and could re-trigger after the user moved on.
+
+**Fix shipped — `queueSpeak(text, delay)`:**
+- Freezes `text` at call time via `String(text ?? "").trim()` — no stale closures, no undefined slipping through
+- Cancels any pending `speakTimeoutRef` before setting a new one — **only one queued utterance at a time, always**
+- Empty/null input returns silently (never queues a dead timer)
+- The active timer handle is stored in `speakTimeoutRef` → cleared on component unmount alongside `saveTimerRef` and `abortRef`
+
+**Usage pattern** — anywhere you'd write:
+```js
+setTimeout(() => speak(text), 600);
+```
+Now write:
+```js
+queueSpeak(text, 600);
+```
+
+**Call sites migrated:**
+- Continuity return greeting (line ~576) → now `if (voiceOn) queueSpeak(greet, 600)`
+
+**Immediate `speak()` call sites unchanged** (not wrapped in setTimeout): send reply, ritual unlock, TTS toggle — they still call `speak()` directly, which is already hardened from v13.
+
+**Unmount cleanup added:** `speakTimeoutRef` now cleared alongside other timers/aborts, preventing memory leaks if the user leaves mid-queue.
+
+**No functional change to the user-facing feel** — this is pure hygiene. Lumina still speaks the greeting ~600ms after landing on a return session. She just can't accidentally speak it twice.
 Sealed the `speak()` gateway against the 4 common crash modes.
 
 **Before:** raw function — `speak(text)` → `Speech.stop(); Speech.speak(text, {...})` with no guards.
