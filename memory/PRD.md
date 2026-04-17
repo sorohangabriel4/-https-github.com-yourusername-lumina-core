@@ -32,7 +32,17 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 `lumina-root`, `lumina-title`, `chat-input`, `send-btn`, `voice-toggle-btn`, `clear-chat-btn`, `deep-signal-btn`, `deep-signal-modal`, `activate-premium-btn`, `modal-close-btn`, `chat-scroll`, `thinking-indicator`, `msg-{i}`
 
 ## Next evolution (user mentioned)
-1. Voice input (speech-to-text) — talk to Lumina
+1. ~~Voice input~~ ✅ shipped v2 (@jamsch/expo-speech-recognition, Web Speech API on web, mic permissions in app.json)
 2. Avatar (face + animation)
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
+
+## v2 — Voice Input
+- Package: `@jamsch/expo-speech-recognition` (uses Web Speech API on web, native STT on iOS/Android)
+- Mic button (🎤) left of text input; turns into pulsing red dot (●) while listening
+- Pipeline: tap mic → `Speech.stop()` → request permission → `ExpoSpeechRecognitionModule.start({ lang: "en-US", interimResults: true })`
+- Live interim transcript shown in red "listening..." banner above input
+- On final result: auto-send via `sendRef.current(transcript)` (stable ref avoids stale closures)
+- Full loop: **speak 🎤 → transcribe → Lumina thinks 🧠 → Lumina speaks back 🎙️**
+- Permissions: `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`, `android.permission.RECORD_AUDIO`
+- New testid: `mic-btn`, `listen-banner`

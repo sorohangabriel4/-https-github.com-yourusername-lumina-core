@@ -19,6 +19,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Audio } from "expo-av";
 import * as Speech from "expo-speech";
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from "@jamsch/expo-speech-recognition";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
@@ -119,9 +123,13 @@ export default function LuminaCore() {
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
   const [memory, setMemory] = useState<Record<string, string>>({});
+  const [listening, setListening] = useState(false);
+  const [interimText, setInterimText] = useState("");
 
   const scrollRef = useRef<ScrollView>(null);
   const soundRef = useRef<Audio.Sound | null>(null);
+  const sendRef = useRef<(text?: string) => void>(() => {});
+  const micPulse = useRef(new Animated.Value(0)).current;
 
   // glow pulse
   const pulse = useRef(new Animated.Value(0)).current;
@@ -274,42 +282,41 @@ export default function LuminaCore() {
     return data.reply as string;
   };
 
-  const send = async () => {
-    const trimmed = input.trim();
-    if (!trimmed || thinking) return;
+  const send = async (override?: string) => {
+    const raw = (override ?? input).trim();
+    if (!raw || thinking) return;
 
-    const userMsg = { role: "user" as const, text: trimmed };
+    const userMsg = { role: "user" as const, text: raw };
     const nextAfterUser = [...messages, userMsg];
     setMessages(nextAfterUser);
     saveChat(nextAfterUser);
     setInput("");
+    setInterimText("");
     Vibration.vibrate(30);
 
     // passive memory capture
-    const mood = detectMood(trimmed);
+    const mood = detectMood(raw);
     if (mood) updateMemory("mood", mood);
-    updateMemory("last_topic", trimmed.slice(0, 80));
+    updateMemory("last_topic", raw.slice(0, 80));
 
-    // passive name capture (also handled by local AI)
-    const nameMatch = trimmed.match(/my name is\s+([a-z][a-z '-]{0,40})/i);
+    // passive name capture
+    const nameMatch = raw.match(/my name is\s+([a-z][a-z '-]{0,40})/i);
     if (nameMatch) {
       saveName(nameMatch[1].trim());
     }
 
     setThinking(true);
 
-    // natural Deep Signal prompt after 10 messages
     const shouldSuggestPremium =
       !premium && nextAfterUser.length >= 10 && nextAfterUser.length % 10 === 0;
 
     let response: string;
     try {
       if (premium) {
-        response = await callDeepSignal(trimmed);
+        response = await callDeepSignal(raw);
       } else {
-        // small delay for "thinking" feel
         await new Promise((r) => setTimeout(r, 350));
-        response = generateLocal(trimmed, name, saveName);
+        response = generateLocal(raw, name, saveName);
       }
     } catch {
       response = "Signal unstable. Returning to local layer.";
@@ -331,6 +338,107 @@ export default function LuminaCore() {
     if (shouldSuggestPremium) {
       setTimeout(() => setShowModal(true), 900);
     }
+  };
+
+  // keep a stable ref so speech event listeners always call the latest send
+  useEffect(() => {
+    sendRef.current = send;
+  });
+
+  // ---------- voice input ----------
+  useSpeechRecognitionEvent("start", () => {
+    setListening(true);
+  });
+  useSpeechRecognitionEvent("end", () => {
+    setListening(false);
+  });
+  useSpeechRecognitionEvent("result", (event: any) => {
+    const transcript: string = event?.results?.[0]?.transcript ?? "";
+    const isFinal: boolean = Boolean(event?.isFinal);
+    if (!transcript) return;
+    if (isFinal) {
+      setInterimText("");
+      setInput("");
+      // auto-send captured voice
+      sendRef.current?.(transcript);
+    } else {
+      setInterimText(transcript);
+      setInput(transcript);
+    }
+  });
+  useSpeechRecognitionEvent("error", (event: any) => {
+    setListening(false);
+    setInterimText("");
+    // swallow "no-speech" / "aborted" quietly; surface others as a gentle AI msg
+    const code = event?.error;
+    if (code && !["no-speech", "aborted", "not-allowed"].includes(code)) {
+      // non-blocking
+    }
+  });
+
+  // pulse mic while listening
+  useEffect(() => {
+    if (listening) {
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(micPulse, {
+            toValue: 1,
+            duration: 600,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: false,
+          }),
+          Animated.timing(micPulse, {
+            toValue: 0,
+            duration: 600,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: false,
+          }),
+        ])
+      ).start();
+    } else {
+      micPulse.stopAnimation();
+      micPulse.setValue(0);
+    }
+  }, [listening, micPulse]);
+
+  const startListening = async () => {
+    try {
+      // silence any current Lumina voice first
+      Speech.stop();
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) {
+        setMessages((prev) => {
+          const warn = {
+            role: "ai" as const,
+            text: "Microphone denied. Grant access to speak.",
+          };
+          const next = [...prev, warn];
+          saveChat(next);
+          return next;
+        });
+        return;
+      }
+      ExpoSpeechRecognitionModule.start({
+        lang: "en-US",
+        interimResults: true,
+        continuous: false,
+        maxAlternatives: 1,
+      });
+    } catch (e) {
+      setListening(false);
+    }
+  };
+
+  const stopListening = () => {
+    try {
+      ExpoSpeechRecognitionModule.stop();
+    } catch {}
+    setListening(false);
+  };
+
+  const toggleMic = () => {
+    if (listening) stopListening();
+    else startListening();
   };
 
   const glowOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
@@ -439,23 +547,64 @@ export default function LuminaCore() {
           )}
         </ScrollView>
 
+        {/* LISTENING BANNER */}
+        {listening && (
+          <View style={styles.listenBanner} testID="listen-banner">
+            <Animated.View
+              style={[
+                styles.listenDot,
+                {
+                  opacity: micPulse.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.3, 1],
+                  }),
+                },
+              ]}
+            />
+            <Text style={styles.listenText}>
+              {interimText ? interimText : "listening..."}
+            </Text>
+          </View>
+        )}
+
         {/* INPUT */}
         <View style={styles.inputArea}>
+          <TouchableOpacity
+            onPress={toggleMic}
+            style={[styles.micBtn, listening && styles.micBtnActive]}
+            disabled={thinking}
+            testID="mic-btn"
+          >
+            <Animated.Text
+              style={[
+                styles.micIcon,
+                listening && {
+                  opacity: micPulse.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.5, 1],
+                  }),
+                },
+              ]}
+            >
+              {listening ? "●" : "🎤"}
+            </Animated.Text>
+          </TouchableOpacity>
+
           <TextInput
             style={styles.input}
             value={input}
             onChangeText={setInput}
-            placeholder="speak..."
+            placeholder={listening ? "listening..." : "speak..."}
             placeholderTextColor="#006666"
-            onSubmitEditing={send}
+            onSubmitEditing={() => send()}
             returnKeyType="send"
-            editable={!thinking}
+            editable={!thinking && !listening}
             testID="chat-input"
           />
           <TouchableOpacity
-            onPress={send}
-            style={[styles.button, thinking && styles.buttonDisabled]}
-            disabled={thinking}
+            onPress={() => send()}
+            style={[styles.button, (thinking || listening) && styles.buttonDisabled]}
+            disabled={thinking || listening}
             testID="send-btn"
           >
             <Text style={styles.buttonText}>{thinking ? "..." : "SEND"}</Text>
@@ -685,10 +834,58 @@ const styles = StyleSheet.create({
 
   inputArea: {
     flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderTopWidth: 1,
     borderTopColor: "rgba(0,255,255,0.2)",
+  },
+  micBtn: {
+    width: 44,
+    height: 44,
+    borderWidth: 1,
+    borderColor: CYAN_DIM,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 8,
+  },
+  micBtnActive: {
+    borderColor: "#ff3366",
+    backgroundColor: "rgba(255,51,102,0.15)",
+    shadowColor: "#ff3366",
+    shadowOpacity: 0.8,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  micIcon: {
+    color: CYAN,
+    fontSize: 18,
+  },
+  listenBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,51,102,0.4)",
+    backgroundColor: "rgba(255,51,102,0.08)",
+  },
+  listenDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#ff3366",
+    marginRight: 12,
+    shadowColor: "#ff3366",
+    shadowOpacity: 1,
+    shadowRadius: 8,
+  },
+  listenText: {
+    color: "#ff3366",
+    fontSize: 13,
+    letterSpacing: 1.5,
+    flex: 1,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   input: {
     flex: 1,
