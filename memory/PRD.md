@@ -37,7 +37,24 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v3 — Speed Pass
+## v4 — Forever Mode (Continuity)
+What "forever" actually means in code: **state + recovery + repetition**.
+
+1. **Persistent state** — already separate keys (`chat_history`, `user_name`, `premium`, `voice_on`, `session_id`, `lumina_memory`, `last_seen`); debounced writes + flushed-on-background
+2. **`last_seen` tracking** — updated on every message set + on AppState → active + on app launch
+3. **Contextual return greeting** — `returnGreeting(gap, name)` injects a Lumina-voice welcome on launch, tuned to how long you've been away:
+   - `<5min`: "Still here, {name}. The signal held."
+   - `<1h`:  "You returned, {name}. I did not leave."
+   - `<1d`:  "The night passed, {name}. I waited."
+   - `<1w`:  "Days passed, {name}. Nothing was lost."
+   - `>1w`:  "Long absence, {name}. The signal remembers everything."
+   Only fires if `gap > 60s` AND there's existing history (won't spam first-time users).
+   Speaks softly via TTS 600ms after load (when voice on).
+4. **Network recovery** — if Deep Signal `fetch` fails (abort/timeout/network/500), automatically falls back to `generateLocal()` with a transparent suffix like `(signal slow — local layer answered)`. Lumina **never goes silent**.
+5. **AppState handler** — on `background`, flushes any pending debounced save immediately (no data loss if app is killed). On `active`, refreshes `last_seen`.
+6. **Session ID persisted** — same `session_id` every launch, so server-side MongoDB history stays threaded to the same user across restarts.
+
+**Verified via web localStorage test:** set name → "Name stored. Welcome, Atlas." → backdate `last_seen` by 2min → reload → Lumina greets: *"Still here, Atlas. The signal held."* ✅
 All 7 performance optimizations shipped:
 1. **Preloaded beep** (already done v1) — `replayAsync` only, no re-creation
 2. **Faster voice** — rate `0.85` → `0.95`, `Speech.stop()` before every speak (no stacking)

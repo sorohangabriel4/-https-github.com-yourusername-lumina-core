@@ -14,6 +14,8 @@ import {
   Animated,
   Easing,
   StatusBar,
+  AppState,
+  AppStateStatus,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -48,6 +50,17 @@ function detectMood(text: string): string | null {
     if (MOOD_KEYWORDS[mood].some((k) => t.includes(k))) return mood;
   }
   return null;
+}
+
+// continuity — greeting tuned to how long since last seen
+function returnGreeting(gapMs: number, name: string | null): string {
+  const min = gapMs / 60000;
+  const who = name ? `, ${name}` : "";
+  if (min < 5) return `Still here${who}. The signal held.`;
+  if (min < 60) return `You returned${who}. I did not leave.`;
+  if (min < 24 * 60) return `The night passed${who}. I waited.`;
+  if (min < 7 * 24 * 60) return `Days passed${who}. Nothing was lost.`;
+  return `Long absence${who}. The signal remembers everything.`;
 }
 
 // ---------- local fallback AI ----------
@@ -158,19 +171,20 @@ export default function LuminaCore() {
     ).start();
   }, [pulse]);
 
-  // load state
+  // load state + continuity check
   useEffect(() => {
     (async () => {
       try {
-        const [savedMsgs, n, p, v, sid, memStr] = await Promise.all([
+        const [savedMsgs, n, p, v, sid, memStr, lastSeenStr] = await Promise.all([
           AsyncStorage.getItem("chat_history"),
           AsyncStorage.getItem("user_name"),
           AsyncStorage.getItem("premium"),
           AsyncStorage.getItem("voice_on"),
           AsyncStorage.getItem("session_id"),
           AsyncStorage.getItem("lumina_memory"),
+          AsyncStorage.getItem("last_seen"),
         ]);
-        if (savedMsgs) setMessages(JSON.parse(savedMsgs));
+        const loadedMsgs = savedMsgs ? JSON.parse(savedMsgs) : [];
         if (n) setName(n);
         if (p === "true") setPremium(true);
         if (v === "false") setVoiceOn(false);
@@ -182,11 +196,58 @@ export default function LuminaCore() {
           await AsyncStorage.setItem("session_id", s);
         }
         setSessionId(s);
+
+        // Continuity: if user has been here before, weave a return greeting
+        const now = Date.now();
+        const last = lastSeenStr ? parseInt(lastSeenStr, 10) : 0;
+        const gap = last ? now - last : 0;
+
+        let openingMsgs = loadedMsgs;
+        if (last && gap > 60_000 && loadedMsgs.length > 0) {
+          // silent, calm return — no beep, just presence
+          const greet = returnGreeting(gap, n);
+          openingMsgs = trimMessages([
+            ...loadedMsgs,
+            { role: "ai" as const, text: greet },
+          ]);
+          // speak softly once (ambient)
+          setTimeout(() => {
+            if (voiceOn) speak(greet);
+          }, 600);
+        }
+        setMessages(openingMsgs);
+        await AsyncStorage.setItem("last_seen", String(now));
       } catch (e) {
         // graceful fallback
       }
     })();
   }, []);
+
+  // auto-update last_seen on every render tick worth of activity
+  useEffect(() => {
+    AsyncStorage.setItem("last_seen", String(Date.now())).catch(() => {});
+  }, [messages]);
+
+  // resume-on-foreground — Lumina acknowledges the return
+  useEffect(() => {
+    const onChange = (state: AppStateStatus) => {
+      if (state === "active") {
+        AsyncStorage.setItem("last_seen", String(Date.now())).catch(() => {});
+      } else if (state === "background") {
+        // flush any pending debounced save immediately
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        AsyncStorage.setItem(
+          "chat_history",
+          JSON.stringify(messages.slice(-MAX_MESSAGES))
+        ).catch(() => {});
+      }
+    };
+    const sub = AppState.addEventListener("change", onChange);
+    return () => sub.remove();
+  }, [messages]);
 
   // preload beep
   useEffect(() => {
@@ -350,10 +411,12 @@ export default function LuminaCore() {
         response = generateLocal(raw, name, saveName);
       }
     } catch (err: any) {
+      // Network recovery: never "die" — fall back to local intelligence
+      const localFallback = generateLocal(raw, name, saveName);
       if (err?.name === "AbortError") {
-        response = "Signal timed out. Try again.";
+        response = `${localFallback}\n\n(signal slow — local layer answered)`;
       } else {
-        response = "Signal unstable. Returning to local layer.";
+        response = `${localFallback}\n\n(connection lost — local layer answered)`;
       }
     }
 
