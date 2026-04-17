@@ -1542,27 +1542,52 @@ export default function LuminaCore() {
           r.continuous = presenceOnRef.current === true ? true : false;
           r.maxAlternatives = 1;
 
-          // 🎭 Silent-mic watchdog — if no result fires in 4s, stop + warn.
-          // Some Chrome profiles return "allowed" but emit zero results.
+          // 🎭 Silent-mic watchdog — if no result fires in 8s AFTER recognition
+          // actually becomes active, stop + warn. The timer resets on onstart
+          // and on any audio detection so natural pauses don't trigger it.
           let heardSomething = false;
-          let watchdog: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-            if (heardSomething) return;
-            try { r.stop(); } catch {}
-            setMessages((prev) => {
-              const warn = {
-                role: "ai" as const,
-                text: "No speech detected. Try speaking louder or check your mic.",
-              };
-              const next = trimMessages([...prev, warn]);
-              saveChat(next);
-              return next;
-            });
-          }, 4000);
+          let watchdog: ReturnType<typeof setTimeout> | null = null;
+          let watchdogActive = true; // becomes false on teardown
+          const WATCHDOG_MS = 8000;
+          const armWatchdog = () => {
+            if (!watchdogActive) return;
+            if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+            watchdog = setTimeout(() => {
+              if (!watchdogActive) return;
+              if (heardSomething) return;
+              // also check: did the audio analyser see any voice energy?
+              // If yes, recognition is probably still processing — don't warn.
+              try {
+                if (typeof VoiceBus !== "undefined" && VoiceBus.smooth > 0.04) {
+                  // kick watchdog one more cycle and hope for a result
+                  armWatchdog();
+                  return;
+                }
+              } catch {}
+              try { r.stop(); } catch {}
+              setMessages((prev) => {
+                const warn = {
+                  role: "ai" as const,
+                  text: "No speech detected. Try speaking louder or check your mic.",
+                };
+                const next = trimMessages([...prev, warn]);
+                saveChat(next);
+                return next;
+              });
+            }, WATCHDOG_MS);
+          };
           const clearWatch = () => {
+            watchdogActive = false;
             if (watchdog) { clearTimeout(watchdog); watchdog = null; }
           };
 
-          r.onstart = () => { setListening(true); rhythmOnStart(); };
+          r.onstart = () => {
+            setListening(true);
+            rhythmOnStart();
+            // Start the 8s budget from when recognition actually becomes active,
+            // not from when we called start(). Browser warmup can eat 1-2s.
+            armWatchdog();
+          };
           r.onend = () => {
             clearWatch();
             setListening(false);
@@ -1614,7 +1639,8 @@ export default function LuminaCore() {
           // so multi-chunk utterances stream correctly (not just last fragment)
           r.onresult = (e: any) => {
             heardSomething = true;
-            clearWatch();
+            // kick the watchdog so multi-word utterances with pauses don't trigger it
+            armWatchdog();
             rhythmOnFirstResult();
             let interim = "";
             let finalText = "";
