@@ -42,7 +42,17 @@ uniform float u_time; uniform vec2 u_res; uniform float u_seed;
 uniform vec2 u_touch; uniform float u_touchOn;
 void main(){
   vec2 uv=gl_FragCoord.xy/u_res.xy;
-  vec2 p=(uv-0.5)*4.0;
+
+  // 🫀 heartbeat — "lub-DUB" pattern, not a smooth sine (~69 BPM)
+  float hb1 = pow(max(0.0, sin(u_time * 1.15)), 8.0);
+  float hb2 = pow(max(0.0, sin(u_time * 1.15 + 0.35)), 14.0) * 0.55;
+  float heartbeat = hb1 + hb2;
+
+  // 🌬 breath — slow, slightly asymmetric inhale/exhale
+  float breathPhase = sin(u_time * 0.22);
+  float breath = 1.0 + breathPhase * 0.07 + sin(u_time * 0.131 + 1.3) * 0.015;
+
+  vec2 p=(uv-0.5)*4.0*breath;
   float t=u_time*0.5;
   if(u_touchOn>0.5){
     vec2 tp=(u_touch-0.5)*4.0;
@@ -52,9 +62,19 @@ void main(){
   }
   float freq=3.0+u_seed*2.0;
   float v=sin(freq*p.x+t+u_seed*5.0)+cos(freq*p.y-t+u_seed*3.0)+sin(p.x*p.y*(4.0+u_seed*3.0));
+
+  // 💠 micro-imperfection — breaks the sine's perfection so the loop disappears
+  v += sin(p.x*3.1 + u_time*0.7)  * 0.04;
+  v += cos(p.y*2.3 - u_time*0.41) * 0.03;
+  v += sin((p.x+p.y)*1.7 + u_time*0.233) * 0.025;
+
   float c=clamp((v+3.0)/6.0,0.0,1.0);
+
+  // heartbeat subtly modulates brightness — field breathes light
+  c = c * (0.86 + heartbeat * 0.10);
+
   float g=c*(0.8+u_seed*0.4);
-  float b=0.85+u_seed*0.15;
+  float b=(0.85+u_seed*0.15) * (0.94 + heartbeat * 0.06);
   gl_FragColor=vec4(0.0,g,b,1.0);
 }\`;
 function compile(type,src){const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);return sh;}

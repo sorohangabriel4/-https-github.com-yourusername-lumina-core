@@ -40,6 +40,7 @@ void main() { gl_Position = vec4(position, 0.0, 1.0); }
 // Fragment: field + touch gravity + hash-seeded glow signature
 const fragmentSrc = `
 precision mediump float;
+
 uniform float u_time;
 uniform vec2  u_res;
 uniform float u_seed;
@@ -48,7 +49,18 @@ uniform float u_touchOn;
 
 void main() {
   vec2 uv = gl_FragCoord.xy / u_res.xy;
-  vec2 p  = (uv - 0.5) * 4.0;
+
+  // 🫀 heartbeat — real "lub-DUB" pattern, not a smooth sine.
+  // Two sharp pulses per beat at ~69 BPM, resting phase in between.
+  float hb1 = pow(max(0.0, sin(u_time * 1.15)), 8.0);
+  float hb2 = pow(max(0.0, sin(u_time * 1.15 + 0.35)), 14.0) * 0.55;
+  float heartbeat = hb1 + hb2;
+
+  // 🌬 breath — slow, asymmetric inhale/exhale (~9 breaths/min)
+  float breathPhase = sin(u_time * 0.22);
+  float breath = 1.0 + breathPhase * 0.07 + sin(u_time * 0.131 + 1.3) * 0.015;
+
+  vec2 p  = (uv - 0.5) * 4.0 * breath;
   float t = u_time * 0.5;
 
   // touch gravity — warp coordinates toward/away the touch point
@@ -56,7 +68,6 @@ void main() {
     vec2  tp = (u_touch - 0.5) * 4.0;
     vec2  d  = p - tp;
     float r  = length(d) + 0.001;
-    // pull coord outward around touch — creates a lens distortion
     p += (d / r) * 0.6 / (r + 0.8);
   }
 
@@ -66,11 +77,20 @@ void main() {
     + cos(freq * p.y - t + u_seed * 3.0)
     + sin(p.x * p.y * (4.0 + u_seed * 3.0));
 
+  // 💠 micro-imperfection — breaks the sine's perfection so the loop disappears.
+  // Irrational-ish frequencies prevent visible repetition over time.
+  v += sin(p.x * 3.1 + u_time * 0.7)  * 0.04;
+  v += cos(p.y * 2.3 - u_time * 0.41) * 0.03;
+  v += sin((p.x + p.y) * 1.7 + u_time * 0.233) * 0.025;
+
   float c = clamp((v + 3.0) / 6.0, 0.0, 1.0);
 
-  // Unique glow signature per user (hash-seeded green channel scaling)
-  float g = c * (0.8 + u_seed * 0.4);      // 0.8 .. 1.2
-  float b = 0.85 + u_seed * 0.15;           // cyan intensity per user
+  // heartbeat pushes brightness subtly — field breathes light
+  c = c * (0.86 + heartbeat * 0.10);
+
+  // Unique glow signature per user
+  float g = c * (0.8 + u_seed * 0.4);
+  float b = (0.85 + u_seed * 0.15) * (0.94 + heartbeat * 0.06);
 
   gl_FragColor = vec4(0.0, g, b, 1.0);
 }
