@@ -37,6 +37,22 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
+## v9 — Lumina App Icon 🎨
+Generated via **Gemini Nano Banana** (gemini-3.1-flash-image-preview) through the Emergent LLM key.
+
+**Design:** Stylized infinity symbol (∞) with a vertical line through its center, rendered in vibrant neon cyan (#00ffff) with soft outer glow, on pure black background. Minimal cyberpunk sigil — feels like a "core" or "nexus" at the exact crossing point. Sacred-terminal aesthetic.
+
+**Files shipped to `/app/frontend/assets/images/`:**
+- `icon.png` — 1024×1024 PNG (540KB) — app launcher icon
+- `adaptive-icon.png` — 1024×1024 PNG (540KB) — Android adaptive foreground
+- `splash-icon.png` — 1242×2436 PNG (1.6MB) — launch splash with extra negative space
+
+**`app.json` wired:** splash imageWidth bumped to 280 for better sizing; `backgroundColor: "#000000"` everywhere.
+
+**Vision QA (via Gemini vision):** *"Excellent for use as a mobile app icon. Minimalist, high-contrast design ensures excellent visibility and immediate recognition... strong, distinctive, likely to be memorable."*
+
+**Generator script:** `/tmp/gen_icons.py` (reusable if you want to re-generate or tweak the prompt).
+
 ## v8 — APK Build Ready 📱
 Config wired. You run `eas build` on your machine (one-time Expo login needed).
 
