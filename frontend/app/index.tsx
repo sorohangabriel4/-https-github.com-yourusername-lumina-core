@@ -16,6 +16,7 @@ import {
   StatusBar,
   AppState,
   AppStateStatus,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -1619,22 +1620,29 @@ export default function LuminaCore() {
         {/* HEADER */}
         <View style={styles.header}>
           <View style={styles.titleRow}>
-            <Animated.View
-              style={[
-                styles.dot,
-                {
-                  opacity: glowOpacity,
-                  backgroundColor: premium
-                    ? hashToAccent(activationHash).color
-                    : CYAN,
-                  shadowColor: premium
-                    ? hashToAccent(activationHash).color
-                    : CYAN,
-                },
-              ]}
-            />
+            <View style={styles.avatarWrap}>
+              <Animated.View
+                style={[
+                  styles.avatarGlow,
+                  {
+                    opacity: glowOpacity,
+                    backgroundColor: premium
+                      ? hashToAccent(activationHash).color
+                      : CYAN,
+                    shadowColor: premium
+                      ? hashToAccent(activationHash).color
+                      : CYAN,
+                  },
+                ]}
+              />
+              <Image
+                source={require("../assets/images/lumina_avatar.png")}
+                style={styles.avatarImg}
+                resizeMode="cover"
+              />
+            </View>
             <Text style={styles.title} testID="lumina-title">
-              🧬 LUMINA ∞ CORE
+              LUMINA ∞ CORE
             </Text>
           </View>
 
@@ -1689,7 +1697,11 @@ export default function LuminaCore() {
         >
           {messages.length === 0 && (
             <View style={styles.emptyWrap}>
-              <Text style={styles.emptyTitle}>∞</Text>
+              <Image
+                source={require("../assets/images/lumina_avatar.png")}
+                style={styles.emptyAvatar}
+                resizeMode="contain"
+              />
               <Text style={styles.emptyText}>The signal is quiet.</Text>
               <Text style={styles.emptyHint}>Speak, and I will respond.</Text>
             </View>
@@ -1906,6 +1918,30 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 0 },
   },
+  avatarWrap: {
+    width: 36,
+    height: 36,
+    marginRight: 10,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  avatarGlow: {
+    position: "absolute",
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    shadowOpacity: 0.9,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 0 },
+    opacity: 0.28,
+  },
+  avatarImg: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.35)",
+  },
   title: {
     color: CYAN,
     fontSize: 16,
@@ -1963,6 +1999,18 @@ const styles = StyleSheet.create({
     textShadowColor: CYAN,
     textShadowRadius: 20,
     marginBottom: 16,
+  },
+  emptyAvatar: {
+    width: 128,
+    height: 128,
+    borderRadius: 64,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.28)",
+    shadowColor: CYAN,
+    shadowOpacity: 0.55,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 0 },
   },
   emptyText: {
     color: CYAN_DIM,

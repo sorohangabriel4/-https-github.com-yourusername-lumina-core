@@ -51,9 +51,12 @@
         {
           "microphonePermission": "Speak to Lumina with your voice",
           "speechRecognitionPermission": "Transcribe your voice for Lumina",
-          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
