@@ -158,6 +158,7 @@ class ChatRequest(BaseModel):
     memory: Optional[dict] = None
     history: Optional[List[ChatMessage]] = None
     force_intent: Optional[str] = None
+    rhythm: Optional[str] = None  # "urgent" | "contemplative" | "neutral"
 
 
 class ChatResponse(BaseModel):
@@ -237,6 +238,22 @@ async def lumina_chat(req: ChatRequest):
     provider, model, system_prompt = MODEL_FOR_INTENT.get(
         intent, MODEL_FOR_INTENT["creative"]
     )
+
+    # 🫀 Rhythm-aware tone — steers reply length/cadence to match the user's
+    # nervous system (captured by the client-side evolution loop).
+    rhythm = (req.rhythm or "neutral").lower().strip()
+    if rhythm == "urgent":
+        system_prompt = (
+            system_prompt
+            + " The user speaks quickly and decisively. Respond with the same energy:"
+            " one or two short sentences. No preamble. No hedging. Get to the point."
+        )
+    elif rhythm == "contemplative":
+        system_prompt = (
+            system_prompt
+            + " The user speaks slowly and with pauses. Meet them there: let your"
+            " response breathe. Use a few considered sentences. Don't rush."
+        )
 
     try:
         chat = LlmChat(

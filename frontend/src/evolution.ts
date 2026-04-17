@@ -264,6 +264,18 @@ class Core {
   getGenome(): Genome { return this.genome; }
   getVoice() { return this.genome.voice; }
 
+  // 🫀 Rhythm mode derived from evolved voice rate.
+  // Used to steer LLM reply length/tone.
+  //   rate ≤ 0.90  → contemplative (user is slow/hesitant → longer, softer replies)
+  //   rate ≥ 1.00  → urgent (user is fast → short, snappy replies)
+  //   otherwise    → neutral
+  getRhythmMode(): "contemplative" | "urgent" | "neutral" {
+    const r = this.genome.voice.rate;
+    if (r <= 0.90) return "contemplative";
+    if (r >= 1.00) return "urgent";
+    return "neutral";
+  }
+
   // ── Scheduler ──────────────────────────────────────────────────────
   start(intervalMs: number = 7000) {
     this.intervalMs = intervalMs;

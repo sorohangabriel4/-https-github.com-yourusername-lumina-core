@@ -23,11 +23,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Audio } from "expo-av";
 import * as Speech from "expo-speech";
 import * as WebBrowser from "expo-web-browser";
-import {
-  ExpoSpeechRecognitionModule,
-  useSpeechRecognitionEvent,
-} from "@jamsch/expo-speech-recognition";
+import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "@jamsch/expo-speech-recognition";
 import { EvolutionCore } from "../src/evolution";
+import { VoiceBus } from "../src/voiceBus";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const MAX_MESSAGES = 40;
@@ -984,6 +982,8 @@ export default function LuminaCore() {
           user_name: name,
           memory,
           history: recent,
+          // 🫀 rhythm mode — LLM tunes reply length/tone to user's cadence
+          rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1116,6 +1116,35 @@ export default function LuminaCore() {
     sendRef.current = send;
   });
 
+  // 🧘 Presence mode — continuous listening with wake-word gating.
+  // When ON: mic stays open, every final transcript is checked against
+  // WAKE_RE. Only matches send a message; non-matches are dropped silently.
+  const [presenceOn, setPresenceOn] = useState<boolean>(false);
+  const presenceOnRef = useRef<boolean>(false);
+  useEffect(() => { presenceOnRef.current = presenceOn; }, [presenceOn]);
+  // Load persisted preference
+  useEffect(() => {
+    AsyncStorage.getItem("presence_on").then((v) => {
+      if (v === "1") setPresenceOn(true);
+    }).catch(() => {});
+  }, []);
+  // 🗝 Wake word — "hey lumina" / "okay lumina" / just "lumina"
+  const WAKE_RE = /\b(?:hey\s+|okay\s+|ok\s+)?lumina\b[\s,:.!?-]*(.*)$/i;
+  const togglePresence = async () => {
+    const next = !presenceOn;
+    setPresenceOn(next);
+    presenceOnRef.current = next;
+    try { await AsyncStorage.setItem("presence_on", next ? "1" : "0"); } catch {}
+    if (next) {
+      // Bring it up immediately
+      if (!listening && !webRecRef.current) {
+        try { startListening(); } catch {}
+      }
+    } else {
+      stopListening();
+    }
+  };
+
   // ---------- voice input (environment-aware, like speak()) ----------
   // Web → direct window.SpeechRecognition (bypasses @jamsch web shim bugs).
   // Native → ExpoSpeechRecognitionModule via useSpeechRecognitionEvent.
@@ -1128,6 +1157,69 @@ export default function LuminaCore() {
   const micStartRef = useRef<number>(0);
   const micFirstSpeechRef = useRef<number | null>(null);
   const micLastEndRef = useRef<number>(0);
+
+  // 🎙 Audio analyser — taps mic stream into VoiceBus so shader can react.
+  // Web only — native RMS would need a custom expo-av module.
+  const audioCtxRef = useRef<any>(null);
+  const audioStreamRef = useRef<any>(null);
+  const audioAnalyserRef = useRef<any>(null);
+  const audioRafRef = useRef<any>(null);
+
+  const startAudioAnalyser = async () => {
+    if (Platform.OS !== "web") return;
+    if (audioAnalyserRef.current) return; // already running
+    try {
+      const w: any = window as any;
+      const AC = w.AudioContext || w.webkitAudioContext;
+      if (!AC || !navigator?.mediaDevices?.getUserMedia) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioStreamRef.current = stream;
+      const ctx = new AC();
+      audioCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.3;
+      src.connect(analyser);
+      audioAnalyserRef.current = analyser;
+      const buf = new Uint8Array(analyser.fftSize);
+      const loop = () => {
+        if (!audioAnalyserRef.current) return;
+        analyser.getByteTimeDomainData(buf);
+        // RMS deviation from 128 (center of waveform)
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const d = (buf[i] - 128) / 128;
+          sum += d * d;
+        }
+        const rms = Math.sqrt(sum / buf.length);
+        // rms for normal speech ≈ 0.05–0.15; amplify for shader
+        const energy = Math.min(1, rms * 4.5);
+        VoiceBus.set(energy);
+        audioRafRef.current = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch {
+      // mic access denied for analyser — ignore, shader will stay calm
+    }
+  };
+
+  const stopAudioAnalyser = () => {
+    if (audioRafRef.current) { cancelAnimationFrame(audioRafRef.current); audioRafRef.current = null; }
+    if (audioAnalyserRef.current) { audioAnalyserRef.current = null; }
+    if (audioStreamRef.current) {
+      try {
+        audioStreamRef.current.getTracks().forEach((t: any) => t.stop());
+      } catch {}
+      audioStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try { audioCtxRef.current.close(); } catch {}
+      audioCtxRef.current = null;
+    }
+    // decay voice to zero so shader relaxes
+    for (let i = 0; i < 8; i++) setTimeout(() => VoiceBus.decay(), i * 60);
+  };
 
   const rhythmOnStart = () => {
     const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -1266,7 +1358,8 @@ export default function LuminaCore() {
           const r = new SR();
           r.lang = "en-US";
           r.interimResults = true;
-          r.continuous = false; // Safari behaves better without continuous
+          // 🧘 presence mode → keep stream open; otherwise single utterance
+          r.continuous = presenceOnRef.current === true ? true : false;
           r.maxAlternatives = 1;
 
           // 🎭 Silent-mic watchdog — if no result fires in 4s, stop + warn.
@@ -1295,14 +1388,24 @@ export default function LuminaCore() {
             setListening(false);
             setInterimText("");
             rhythmOnEnd();
+            stopAudioAnalyser();
             // 🧊 hard-reset — release the instance so next start is clean
             webRecRef.current = null;
+            // 🧘 presence mode: auto-restart if user enabled continuous listening
+            if (presenceOnRef.current) {
+              setTimeout(() => {
+                if (presenceOnRef.current && !webRecRef.current) {
+                  try { startListening(); } catch {}
+                }
+              }, 250);
+            }
           };
           r.onerror = (e: any) => {
             clearWatch();
             setListening(false);
             setInterimText("");
             rhythmOnEnd();
+            stopAudioAnalyser();
             webRecRef.current = null;
             const code = e?.error;
             if (code === "not-allowed" || code === "service-not-allowed") {
@@ -1352,11 +1455,28 @@ export default function LuminaCore() {
             if (finalText) {
               setInterimText("");
               setInput("");
-              sendRef.current?.(finalText.trim());
+              // 🗝 Presence gating — when continuous mode is on, only
+              // utterances containing the wake word are sent.
+              let payload = finalText.trim();
+              if (presenceOnRef.current) {
+                const m = payload.match(WAKE_RE);
+                if (!m) {
+                  // no wake word → drop silently, keep listening
+                  return;
+                }
+                payload = (m[1] || "").trim();
+                if (!payload) {
+                  // user just said "Lumina" — treat as a presence ping
+                  payload = "I'm here.";
+                }
+              }
+              sendRef.current?.(payload);
             }
           };
           webRecRef.current = r;
           r.start();
+          // 🎙 start audio analyser so shader can react to voice energy
+          startAudioAnalyser();
         } catch (err) {
           setListening(false);
           webRecRef.current = null;
@@ -1399,6 +1519,12 @@ export default function LuminaCore() {
   };
 
   const stopListening = () => {
+    // User explicitly stopping — turn off presence mode too
+    if (presenceOnRef.current) {
+      presenceOnRef.current = false;
+      setPresenceOn(false);
+      AsyncStorage.setItem("presence_on", "0").catch(() => {});
+    }
     if (Platform.OS === "web") {
       try {
         const r = webRecRef.current;
@@ -1406,6 +1532,7 @@ export default function LuminaCore() {
           try { r.stop(); } catch {}
         }
       } catch {}
+      stopAudioAnalyser();
       setListening(false);
       return;
     }
@@ -1617,7 +1744,9 @@ export default function LuminaCore() {
         <View style={styles.inputArea}>
           <TouchableOpacity
             onPress={toggleMic}
-            style={[styles.micBtn, listening && styles.micBtnActive]}
+            onLongPress={togglePresence}
+            delayLongPress={500}
+            style={[styles.micBtn, listening && styles.micBtnActive, presenceOn && styles.micBtnPresence]}
             disabled={thinking}
             testID="mic-btn"
           >
@@ -1632,7 +1761,7 @@ export default function LuminaCore() {
                 },
               ]}
             >
-              {listening ? "●" : "🎤"}
+              {presenceOn ? "∞" : listening ? "●" : "🎤"}
             </Animated.Text>
           </TouchableOpacity>
 
@@ -1974,6 +2103,14 @@ const styles = StyleSheet.create({
     shadowColor: "#ff3366",
     shadowOpacity: 0.8,
     shadowRadius: 10,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  micBtnPresence: {
+    borderColor: "#ffdd00",
+    backgroundColor: "rgba(255,221,0,0.08)",
+    shadowColor: "#ffdd00",
+    shadowOpacity: 0.7,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 0 },
   },
   micIcon: {

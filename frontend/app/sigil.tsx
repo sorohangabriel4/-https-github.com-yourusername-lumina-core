@@ -11,6 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { EvolutionCore, Genome } from "../src/evolution";
+import { VoiceBus } from "../src/voiceBus";
 
 let WebView: any = null;
 if (Platform.OS !== "web") {
@@ -56,6 +57,7 @@ uniform float u_warp;
 uniform float u_noise;
 uniform float u_hbRate;
 uniform float u_breathRate;
+uniform float u_voice;  // 0..1 — realtime mic energy. Field responds to your voice.
 void main(){
   vec2 uv=gl_FragCoord.xy/u_res.xy;
 
@@ -64,12 +66,13 @@ void main(){
   float hb2 = pow(max(0.0, sin(u_time * u_hbRate + 0.35)), 14.0) * 0.55;
   float heartbeat = hb1 + hb2;
 
-  // 🌬 breath — slow, asymmetric inhale/exhale
+  // 🌬 breath — slow, asymmetric inhale/exhale, amplified by voice
   float breathPhase = sin(u_time * u_breathRate);
-  float breath = 1.0 + breathPhase * 0.07 + sin(u_time * 0.131 + 1.3) * 0.015;
+  float voiceBoost = 1.0 + u_voice * 0.35;  // voice energy expands the field
+  float breath = 1.0 + breathPhase * 0.07 * voiceBoost + sin(u_time * 0.131 + 1.3) * 0.015;
 
   vec2 p=(uv-0.5) * u_warp * breath;
-  float t=u_time*0.5;
+  float t=u_time*0.5 + u_voice * 0.4;  // voice accelerates the flow
   if(u_touchOn>0.5){
     vec2 tp=(u_touch-0.5)*u_warp;
     vec2 d=p-tp;
@@ -89,11 +92,14 @@ void main(){
   v += sin((p.x+p.y)*1.7 + u_time*0.233) * 0.025 * nAmp;
 
   float c=clamp((v+3.0)/6.0,0.0,1.0);
-  c = c * (0.86 + heartbeat * 0.10);
+  // heartbeat subtly modulates brightness; voice energy adds a bloom pulse
+  c = c * (0.86 + heartbeat * 0.10 + u_voice * 0.18);
 
   float g=c*(0.8+u_seed*0.4);
-  float b=(0.85+u_seed*0.15) * (0.94 + heartbeat * 0.06);
-  gl_FragColor=vec4(0.0,g,b,1.0);
+  // voice biases toward white-hot at peak for "fractured" feel
+  float b=(0.85+u_seed*0.15) * (0.94 + heartbeat * 0.06) + u_voice * 0.10;
+  float r=u_voice * 0.12; // tiny red bleed when loud — "fracture"
+  gl_FragColor=vec4(r, g, clamp(b, 0.0, 1.0), 1.0);
 }\`;
 function compile(type,src){const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);return sh;}
 const vs=compile(gl.VERTEX_SHADER,vertexSrc);
@@ -118,11 +124,16 @@ const U = {
   noise:      gl.getUniformLocation(program,"u_noise"),
   hbRate:     gl.getUniformLocation(program,"u_hbRate"),
   breathRate: gl.getUniformLocation(program,"u_breathRate"),
+  voice:      gl.getUniformLocation(program,"u_voice"),
 };
 
 // 🎯 Touch + Attention (inertia — field LEANS toward finger, not snaps)
 let targetX = 0.5, targetY = 0.5, targetOn = 0;
 let tx = 0.5, ty = 0.5, tOn = 0;
+
+// 🎙 Voice — realtime mic energy from host (0..1, already smoothed)
+let voiceEnergy = 0;
+let targetVoice = 0;
 function setTouch(x,y){
   targetX = x/canvas.width;
   targetY = 1.0 - (y/canvas.height);
@@ -162,6 +173,8 @@ function draw(){
   ty += (targetY - ty) * 0.08;
   // touchOn also eases (0↔1) so release isn't instant
   tOn += (targetOn - tOn) * 0.12;
+  // 🎙 voice energy smoothed inside the shader too — double-pole filter
+  voiceEnergy += (targetVoice - voiceEnergy) * 0.18;
   if (targetOn > 0.5 && dt > 0 && dt < 200) touchMsWindow += dt;
 
   // FPS accumulator (sample every ~1s)
@@ -179,6 +192,7 @@ function draw(){
   gl.uniform1f(U.noise,G.noise);
   gl.uniform1f(U.hbRate,G.hbRate);
   gl.uniform1f(U.breathRate,G.breathRate);
+  gl.uniform1f(U.voice,voiceEnergy);
   gl.drawArrays(gl.TRIANGLES,0,6);
   requestAnimationFrame(draw);
 }
@@ -207,7 +221,8 @@ function applyGenome(g){
 
 window.LUMINA_ENGINE = {
   setHash: (h) => { ACTIVATION_HASH = h; seed = hashToFloat(h); },
-  setGenome: applyGenome
+  setGenome: applyGenome,
+  setVoice: (v) => { if (typeof v === "number") targetVoice = Math.max(0, Math.min(1, v)); }
 };
 function onHostMsg(raw){
   try{
@@ -215,6 +230,7 @@ function onHostMsg(raw){
     if (!d) return;
     if (d.type === "setHash" && d.hash){ ACTIVATION_HASH = d.hash; seed = hashToFloat(d.hash); }
     if (d.type === "genome" && d.genome){ applyGenome(d.genome); }
+    if (d.type === "voice" && typeof d.energy === "number"){ targetVoice = Math.max(0, Math.min(1, d.energy)); }
   }catch(_){}
 }
 window.addEventListener("message",(e)=>onHostMsg(e.data));
@@ -293,6 +309,31 @@ export default function SigilField() {
     };
     const unsub = EvolutionCore.onChange(pushGenome);
     return unsub;
+  }, [hash]);
+
+  // ── 🎙 Voice bus → shader (realtime audio energy → u_voice uniform) ─
+  useEffect(() => {
+    if (!hash) return;
+    let lastSent = 0;
+    const pushVoice = (energy: number) => {
+      // throttle to ~30Hz to keep the bridge light
+      const now = Date.now();
+      if (now - lastSent < 33) return;
+      lastSent = now;
+      const payload = JSON.stringify({ type: "voice", energy });
+      if (Platform.OS === "web") {
+        try { iframeRef.current?.contentWindow?.postMessage(payload, "*"); } catch {}
+      } else if (webRef.current?.postMessage) {
+        try { webRef.current.postMessage(payload); } catch {}
+      } else if (webRef.current?.injectJavaScript) {
+        try {
+          webRef.current.injectJavaScript(
+            `(function(){try{window.LUMINA_ENGINE && window.LUMINA_ENGINE.setVoice(${energy.toFixed(4)});}catch(_){}})();true;`
+          );
+        } catch {}
+      }
+    };
+    return VoiceBus.subscribe(pushVoice);
   }, [hash]);
 
   // ── Telemetry handler (from shader) ─────────────────────────────────
