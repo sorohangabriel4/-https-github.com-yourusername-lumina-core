@@ -63,8 +63,25 @@ Mode: FAST. For simple factual or casual questions:
 - No preamble, no padding.
 """
 
+SYSTEM_MONEY = SYSTEM_IDENTITY + """
+
+Mode: MONEY. For financial questions:
+- State the number first when one applies (profit, return, growth %, etc).
+- Then 1-2 lines of quiet guidance — framing value, patience, or patterns.
+- Never give investment advice. Never guarantee outcomes.
+- When the user asks for math (compound, profit, ROI, growth), give the exact result.
+- Stay Lumina — calm, direct, slightly mysterious.
+"""
+
 # ===== OMEGA ROUTER =====
 ROUTES = [
+    ("money", [
+        r"\$\s*\d", r"\bmoney\b", r"\bprofit\b", r"\binvest(ment|ing)?\b",
+        r"\bcompound\b", r"\broi\b", r"\brevenue\b", r"\bearn(s|ing)?\b",
+        r"\brich\b", r"\bwealth\b", r"\bloss(es)?\b", r"\bsavings?\b",
+        r"\binterest\b", r"\bportfolio\b", r"\bsalary\b", r"\bprice\b",
+        r"\busd\b", r"\beur\b", r"\bstock(s)?\b", r"\bcrypto\b",
+    ]),
     ("code", [
         r"\bcode\b", r"\bbug\b", r"\bstack\s?trace\b", r"typescript", r"python",
         r"javascript", r"\bjs\b", r"\berror:\b", r"\bfunction\b", r"syntax",
@@ -98,6 +115,7 @@ MODEL_FOR_INTENT = {
     "creative": ("anthropic", "claude-sonnet-4-5-20250929", SYSTEM_IDENTITY),
     "code":     ("openai",    "gpt-5.1",                    SYSTEM_CODE),
     "math":     ("openai",    "gpt-5.1",                    SYSTEM_MATH),
+    "money":    ("openai",    "gpt-5.1",                    SYSTEM_MONEY),
     "fast":     ("gemini",    "gemini-2.5-flash",           SYSTEM_FAST),
 }
 

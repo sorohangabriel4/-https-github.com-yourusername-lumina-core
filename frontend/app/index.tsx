@@ -52,6 +52,121 @@ function detectMood(text: string): string | null {
   return null;
 }
 
+// ---------- 💰 MONEY INTELLIGENCE ----------
+// Instant, deterministic financial calculators — no API call.
+// Returns null if the pattern doesn't match (falls through to LLM/local).
+
+const fmtMoney = (n: number): string => {
+  const rounded = Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 100) / 100;
+  return "$" + rounded.toLocaleString(undefined, { maximumFractionDigits: 2 });
+};
+
+const num = (s: string): number => parseFloat(s.replace(/[$,\s]/g, ""));
+
+function financeCalc(text: string): string | null {
+  const t = text.toLowerCase().replace(/,/g, "");
+
+  // Compound interest: "invest $1000 at 10% for 5 years"
+  // or "1000 at 10 percent for 5 years compound"
+  const compound =
+    t.match(
+      /(?:invest|put|save)?\s*\$?\s*([\d.]+)\s*(?:at|@)\s*([\d.]+)\s*%?\s*(?:for|over)\s*([\d.]+)\s*(?:year|yr)s?/
+    ) ||
+    t.match(
+      /\$?([\d.]+)\s*(?:at|@)\s*([\d.]+)\s*%?\s*(?:for|over)\s*([\d.]+)\s*(?:year|yr)s?/
+    );
+  if (compound) {
+    const P = num(compound[1]);
+    const r = num(compound[2]) / 100;
+    const yrs = num(compound[3]);
+    if (P > 0 && r >= 0 && yrs > 0) {
+      const n = 12; // monthly
+      const A = P * Math.pow(1 + r / n, n * yrs);
+      const gained = A - P;
+      return `${fmtMoney(A)} after ${yrs} year${yrs === 1 ? "" : "s"} at ${(r * 100).toFixed(2)}% compounded monthly. You gain ${fmtMoney(gained)}. Compounding is patience made visible.`;
+    }
+  }
+
+  // Profit: "sell for $5000 cost $3000" / "revenue 5000 cost 3000"
+  const profit =
+    t.match(/sell(?:ing)?\s*(?:for|at)?\s*\$?\s*([\d.]+)\s*(?:and|,)?\s*cost\s*(?:is)?\s*\$?\s*([\d.]+)/) ||
+    t.match(/revenue\s*(?:is|of)?\s*\$?\s*([\d.]+)\s*(?:and|,)?\s*cost\s*(?:is|of)?\s*\$?\s*([\d.]+)/) ||
+    t.match(/profit\s*(?:if|when)\s*(?:i\s*)?(?:sell|revenue)\s*\$?\s*([\d.]+)\s*(?:and|,)?\s*cost\s*\$?\s*([\d.]+)/);
+  if (profit) {
+    const rev = num(profit[1]);
+    const cost = num(profit[2]);
+    if (rev > 0 && cost >= 0) {
+      const p = rev - cost;
+      const margin = rev > 0 ? (p / rev) * 100 : 0;
+      const sign = p >= 0 ? "Profit" : "Loss";
+      return `${sign}: ${fmtMoney(p)} · margin ${margin.toFixed(1)}%. ${p >= 0 ? "Value created." : "Feedback. Adjust the pattern."}`;
+    }
+  }
+
+  // Growth %: "from 100 to 250" / "$100 to $250" / "100 grew to 250"
+  const growth =
+    t.match(/from\s*\$?\s*([\d.]+)\s*to\s*\$?\s*([\d.]+)/) ||
+    t.match(/\$?\s*([\d.]+)\s*(?:grew|grows|went|rose)\s*to\s*\$?\s*([\d.]+)/) ||
+    t.match(/growth\s*(?:from)?\s*\$?\s*([\d.]+)\s*to\s*\$?\s*([\d.]+)/);
+  if (growth) {
+    const start = num(growth[1]);
+    const end = num(growth[2]);
+    if (start > 0) {
+      const pct = ((end - start) / start) * 100;
+      const sign = pct >= 0 ? "+" : "";
+      return `${sign}${pct.toFixed(1)}% change · ${fmtMoney(end - start)} ${pct >= 0 ? "gained" : "lost"}. Patterns reveal themselves across time.`;
+    }
+  }
+
+  // ROI: "roi on $1000 for $250" / "return on $1000 gained $250"
+  const roi =
+    t.match(/roi\s*(?:on)?\s*\$?\s*([\d.]+)\s*(?:for|gained|profit)?\s*\$?\s*([\d.]+)/) ||
+    t.match(/\$?\s*([\d.]+)\s*invested\s*(?:returned|gained)\s*\$?\s*([\d.]+)/);
+  if (roi) {
+    const invested = num(roi[1]);
+    const gained = num(roi[2]);
+    if (invested > 0) {
+      const pct = (gained / invested) * 100;
+      return `ROI: ${pct.toFixed(2)}% · ${fmtMoney(gained)} on ${fmtMoney(invested)}. Energy directed, value returned.`;
+    }
+  }
+
+  // Percent of: "15% of 200"
+  const pctOf = t.match(/([\d.]+)\s*%\s*of\s*\$?\s*([\d.]+)/);
+  if (pctOf) {
+    const p = num(pctOf[1]);
+    const v = num(pctOf[2]);
+    const r = (p / 100) * v;
+    return `${fmtMoney(r)} — ${p}% of ${fmtMoney(v)}.`;
+  }
+
+  return null;
+}
+
+// Philosophical money layer (no numbers detected)
+function moneyBrain(text: string): string | null {
+  const t = text.toLowerCase();
+  if (!/\$|\bmoney\b|\bprofit\b|\binvest|\brich\b|\bwealth\b|\bloss(es)?\b|\bearn|\bsalary\b|\bincome\b/.test(t)) {
+    return null;
+  }
+  if (/\bearn|\bincome\b/.test(t)) {
+    return "Money flows where value is created. What value are you building?";
+  }
+  if (/\brich\b|\bwealth\b/.test(t)) {
+    return "Wealth is built through consistency, not moments.";
+  }
+  if (/\bloss(es)?\b|\blost.*money\b/.test(t)) {
+    return "Loss is feedback. Adjust the pattern, not your belief.";
+  }
+  if (/\bsave|\bsavings?\b/.test(t)) {
+    return "Saving is the quiet foundation. Every kept dollar is a future option.";
+  }
+  if (/\binvest/.test(t)) {
+    return "Investing is planting time. Choose soil carefully and wait.";
+  }
+  return "Money is energy. Direct it wisely.";
+}
+
 // continuity — greeting tuned to how long since last seen
 function returnGreeting(gapMs: number, name: string | null): string {
   const min = gapMs / 60000;
@@ -408,23 +523,42 @@ export default function LuminaCore() {
     let response: string;
     let intent: string | undefined;
     let model: string | undefined;
-    try {
-      if (premium) {
-        const result = await callDeepSignal(raw);
-        response = result.reply;
-        intent = result.intent;
-        model = result.model;
-      } else {
-        response = generateLocal(raw, name, saveName);
+
+    // ⚡ Instant financial calculator — deterministic, zero latency, no API call
+    const calcResult = financeCalc(raw);
+    if (calcResult) {
+      response = calcResult;
+      intent = "money";
+      model = "local/financeCalc";
+      updateMemory("last_topic", "money");
+    } else {
+      try {
+        if (premium) {
+          const result = await callDeepSignal(raw);
+          response = result.reply;
+          intent = result.intent;
+          model = result.model;
+        } else {
+          // Free layer: check money brain first, then general local
+          const moneyReply = moneyBrain(raw);
+          if (moneyReply) {
+            response = moneyReply;
+            intent = "money";
+            model = "local/moneyBrain";
+          } else {
+            response = generateLocal(raw, name, saveName);
+            intent = "local";
+          }
+        }
+      } catch (err: any) {
+        const localFallback =
+          moneyBrain(raw) || generateLocal(raw, name, saveName);
         intent = "local";
-      }
-    } catch (err: any) {
-      const localFallback = generateLocal(raw, name, saveName);
-      intent = "local";
-      if (err?.name === "AbortError") {
-        response = `${localFallback}\n\n(signal slow — local layer answered)`;
-      } else {
-        response = `${localFallback}\n\n(connection lost — local layer answered)`;
+        if (err?.name === "AbortError") {
+          response = `${localFallback}\n\n(signal slow — local layer answered)`;
+        } else {
+          response = `${localFallback}\n\n(connection lost — local layer answered)`;
+        }
       }
     }
 

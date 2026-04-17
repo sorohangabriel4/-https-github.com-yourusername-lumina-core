@@ -37,7 +37,42 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v5 — Omega Router (practical power)
+## v6 — Money Intelligence 💰
+Lumina now understands, calculates, and speaks about money — without ever calling an API for pure math.
+
+**Frontend — instant local financial calculator** (`financeCalc`) — zero latency, deterministic, runs BEFORE any LLM:
+| Pattern                                                   | Output                                                      |
+|-----------------------------------------------------------|-------------------------------------------------------------|
+| `invest $1000 at 10% for 5 years`                         | `$1,645` (monthly compound) · gain breakdown                |
+| `sell for $5000 cost $3000` / `revenue X cost Y`          | Profit/Loss + margin %                                      |
+| `from $200 to $350` / `100 grew to 250`                   | % change + absolute gain/loss                               |
+| `roi on $1000 for $250`                                   | ROI % + absolute                                            |
+| `15% of 200`                                              | `$30`                                                       |
+
+Each calc returns with Lumina-voice framing ("Compounding is patience made visible", "Loss is feedback", etc.). Measured **116ms** end-to-end for compound — same speed as the local AI.
+
+**Frontend — `moneyBrain`** (philosophical fallback when no numbers detected):
+- "how do I earn" → *"Money flows where value is created. What value are you building?"*
+- "become rich" → *"Wealth is built through consistency, not moments."*
+- "i lost money" → *"Loss is feedback. Adjust the pattern, not your belief."*
+- "should I invest" → *"Investing is planting time. Choose soil carefully and wait."*
+
+**Backend — `money` intent** added to Omega Router:
+- Triggers: `$\d`, `money`, `profit`, `invest`, `compound`, `roi`, `revenue`, `earn`, `rich`, `wealth`, `loss`, `savings`, `interest`, `portfolio`, `salary`, `price`, `usd`, `stocks`, `crypto`
+- Model: **GPT-5.1** with new `SYSTEM_MONEY` prompt — states the number first, then 1-2 lines of framing, never advises, never guarantees.
+
+**Flow priority** (in `send`):
+1. `financeCalc(text)` — instant math (tag `· MONEY`)
+2. If premium: backend Omega Router (routes to `money` brain if pattern matches, else creative/code/math/fast)
+3. If free: `moneyBrain(text)` → else `generateLocal`
+
+**Guardrails preserved:** NOT financial advice. Every response is either a pure calculation or a philosophical frame. No guarantees, no predictions.
+
+**Verified live:**
+- `"if I invest $1000 at 10% for 5 years"` → **116ms**, tag=MONEY, result=$1,645
+- `"profit if I sell for $5000 and cost is $3000"` → Profit $2,000, margin 40.0%
+- `"from $200 to $350"` → +75.0% change
+- `"how do I become rich?"` → *"Wealth is built through consistency, not moments."*
 Same `/api/lumina/chat` endpoint, now routes intent → best brain per task. All via one Emergent LLM key. No scraping, no combining. **Smart dispatch.**
 
 **Router (backend `route_intent`):**
