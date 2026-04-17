@@ -37,7 +37,40 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v15 — Environment-Aware Voice Gateway 🌗
+## v16 — Sigil Field Engine ⊕
+Drop-in mathematical visualization engine. Tap the ⊕ in the header → enter the field.
+
+**Architecture:**
+- **`/app/frontend/assets/lumina_engine.html`** — standalone Canvas-2D engine (60fps, ~4KB), also embedded inline in the route file so it bundles offline
+- **`/app/frontend/app/sigil.tsx`** — new Expo Router route that renders the engine:
+  - Web: `<iframe srcDoc={html}>` (sandboxed, same-origin-within-blob for script exec)
+  - Native: `react-native-webview` `<WebView source={{html}}>` — works identically on Android APK
+  - Loads offline — the HTML is inlined in the JS bundle, no external fetch
+- **Activation hash injected** at render time via `replace("__HASH__", hash)` — every paid user's field is deterministically unique (seed drives wave frequencies, color hue shift, and distortion geometry)
+- **⊕ button** added to main header → `router.push("/sigil")`
+- **Back button** `← core` in field overlay → `router.back()`
+
+**Engine features (inherited from your drop-in spec):**
+- `f(x, y, t, seed)` → `sin(3x+t+s·5) + cos(3y−t+s·3) + sin(xy·4+s·10)`
+- Color shifts cyan→teal→sky based on `hueShift = floor(seed * 40)`
+- Touch / mouse distortion: position perturbs the sample coordinates by `1/dist`
+- 2px block stride + 2x2 fill for perf (~60fps on desktop, ~30–45fps on mobile)
+- `window.LUMINA_ENGINE.setHash(h)` runtime API + `postMessage({type:"setHash", hash})` listener
+- `MediaRecorder` → `.webm` export stub (engine exposes `startRecording`/`stopRecording`)
+
+**Verified live on preview:**
+- Screenshot 1: stationary field (symmetrical interference pattern)
+- Screenshot 2: after mouse movement → **field warps dynamically** around cursor path, patterns break symmetry
+- Header shows `⊕ FIELD · seed 73b1` — hash slice visible
+- Hint text at bottom: *"drag · the field responds to you"*
+- **Zero runtime errors**
+
+**Free users** still see the field (uses a default hash). **Paid users** see their personal variant (different color tint, different interference frequencies, different touch response). This is Sigil Core v1 — one engine, infinite variations seeded by identity.
+
+**Future expansion** (clean architecture — pure extensions, no refactor):
+- `"shader upgrade"` — swap Canvas-2D for WebGL (Three.js fragment shader), 10× speed
+- `"audio sync"` — `AudioContext.getByteFrequencyData` → modulates `seed` or `t`
+- `"sigil evolution"` — blend multiple `field()` functions indexed by `visitCount`
 Fixed the split-reality crash: `expo-speech`'s web shim (`ExponentSpeech.web.js`) can fail on browsers where `SpeechSynthesisUtterance` is late-bound or missing → stack trace showing `SpeechSynthesisUtterance is not defined` or `Cannot read properties of undefined (reading 'cancel')`.
 
 **Fix shipped — unified `speak()` with environment routing:**

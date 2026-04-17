@@ -18,6 +18,7 @@ import {
   AppStateStatus,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Audio } from "expo-av";
 import * as Speech from "expo-speech";
@@ -459,6 +460,7 @@ function hashToAccent(hash?: string | null): { hue: number; color: string; tint:
 
 // ---------- component ----------
 export default function LuminaCore() {
+  const router = useRouter();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<
     {
@@ -1257,6 +1259,14 @@ export default function LuminaCore() {
           </View>
 
           <View style={styles.headerRight}>
+            <TouchableOpacity
+              onPress={() => router.push("/sigil")}
+              style={styles.iconBtn}
+              testID="sigil-btn"
+            >
+              <Text style={styles.icon}>⊕</Text>
+            </TouchableOpacity>
+
             <TouchableOpacity
               onPress={toggleVoice}
               style={styles.iconBtn}

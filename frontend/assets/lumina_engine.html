@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
+<title>LUMINA Ω ENGINE</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: black;
+    overflow: hidden;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script>
+/* 🧬 CONFIG — can be overridden via window.LUMINA_ENGINE.setHash(...) */
+let ACTIVATION_HASH = "73b19513e1dab7ac";
+
+function hashToFloat(hash) {
+  const s = String(hash || "73b19513e1dab7ac").slice(0, 8).padEnd(8, "0");
+  return parseInt(s, 16) / 0xffffffff;
+}
+let seed = hashToFloat(ACTIVATION_HASH);
+
+/* 🎨 CANVAS */
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener("resize", resize);
+
+/* ⚡ STATE */
+let t = 0;
+let touchX = 0, touchY = 0, touchActive = false;
+
+function handleMove(x, y) {
+  touchX = x; touchY = y; touchActive = true;
+}
+function handleEnd() { touchActive = false; }
+
+canvas.addEventListener("touchmove", e => {
+  const tch = e.touches[0];
+  if (tch) handleMove(tch.clientX, tch.clientY);
+}, { passive: true });
+canvas.addEventListener("touchstart", e => {
+  const tch = e.touches[0];
+  if (tch) handleMove(tch.clientX, tch.clientY);
+}, { passive: true });
+canvas.addEventListener("touchend", handleEnd);
+
+// mouse (for web preview)
+canvas.addEventListener("mousemove", e => handleMove(e.clientX, e.clientY));
+canvas.addEventListener("mouseleave", handleEnd);
+
+/* 🧬 FIELD — f(x,y,t,seed) */
+function field(nx, ny, t, seed) {
+  return Math.sin(3 * nx + t + seed * 5)
+       + Math.cos(3 * ny - t + seed * 3)
+       + Math.sin(nx * ny * 4 + seed * 10);
+}
+
+/* 🎨 COLOR — cyan family, hue-shifted by seed */
+const hueShift = Math.floor(seed * 40);
+function getColor(v) {
+  const c = Math.max(0, Math.min(255, Math.floor((v + 2) * 64)));
+  // R=0, G shifts with seed, B stays high — keeps the cyan/teal/sky range
+  return [0, Math.min(255, c + hueShift), 255];
+}
+
+/* 🎥 RENDER LOOP */
+function draw() {
+  t += 0.03;
+  const img = ctx.createImageData(W, H);
+  const data = img.data;
+
+  for (let x = 0; x < W; x += 2) {
+    for (let y = 0; y < H; y += 2) {
+      let nx = (x - W / 2) / 120;
+      let ny = (y - H / 2) / 120;
+
+      if (touchActive) {
+        const dx = (x - touchX) / W;
+        const dy = (y - touchY) / H;
+        const dist = Math.sqrt(dx * dx + dy * dy) + 0.001;
+        nx += dx / dist * 2;
+        ny += dy / dist * 2;
+      }
+
+      const v = field(nx, ny, t, seed);
+      const [r, g, b] = getColor(v);
+      const i = (y * W + x) * 4;
+
+      // fill 2x2 block (we step by 2 for perf)
+      data[i] = r;     data[i+1] = g;     data[i+2] = b;     data[i+3] = 255;
+      data[i+4] = r;   data[i+5] = g;     data[i+6] = b;     data[i+7] = 255;
+      const i2 = ((y + 1) * W + x) * 4;
+      data[i2] = r;    data[i2+1] = g;    data[i2+2] = b;    data[i2+3] = 255;
+      data[i2+4] = r;  data[i2+5] = g;    data[i2+6] = b;    data[i2+7] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  requestAnimationFrame(draw);
+}
+
+draw();
+
+/* 🎥 OPTIONAL RECORD */
+let recorder = null;
+function startRecording() {
+  if (!canvas.captureStream) return false;
+  const stream = canvas.captureStream(30);
+  recorder = new MediaRecorder(stream);
+  const chunks = [];
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: "video/webm" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "lumina.webm";
+    a.click();
+  };
+  recorder.start();
+  return true;
+}
+function stopRecording() {
+  if (recorder) { recorder.stop(); recorder = null; }
+}
+
+/* 🌐 EXPOSE API TO THE APP */
+window.LUMINA_ENGINE = {
+  setHash: (h) => { ACTIVATION_HASH = h; seed = hashToFloat(h); },
+  startRecording,
+  stopRecording
+};
+
+/* 🔁 Listen for hash injection via postMessage (iframe / WebView) */
+window.addEventListener("message", (e) => {
+  try {
+    const data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+    if (data && data.type === "setHash" && data.hash) {
+      ACTIVATION_HASH = data.hash;
+      seed = hashToFloat(data.hash);
+    }
+  } catch (_) {}
+});
+</script>
+</body>
+</html>
