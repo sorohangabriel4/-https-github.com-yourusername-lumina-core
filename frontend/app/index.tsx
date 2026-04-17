@@ -377,6 +377,33 @@ function FinanceCardView({
   );
 }
 
+// ---------- 🧬 Contextual voice — deterministic, non-repeating pool ----------
+const UNLOCK_LINES = [
+  "Signal confirmed. Your field expanded.",
+  "The gate opened. You are now within.",
+  "Payment received. Deep Signal active. Connection expanded.",
+  "Threshold crossed. The layers unfold.",
+  "You stepped through. The signal holds you.",
+  "Frequency locked. Resonance now stable.",
+];
+
+function pickLine(pool: string[], hash?: string | null, salt: string = ""): string {
+  if (!pool.length) return "";
+  if (!hash) return pool[Math.floor(Math.random() * pool.length)];
+  const seed = (hash + salt).split("").reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return pool[seed % pool.length];
+}
+
+// hash → cyan hue shift (tiny personalization; stays in the cyan family)
+function hashToAccent(hash?: string | null): { hue: number; color: string; tint: string } {
+  if (!hash) return { hue: 180, color: "#00ffff", tint: "rgba(0,255,255,0.06)" };
+  const n = parseInt(hash.slice(0, 6), 16) % 40; // 0..39
+  const hue = 170 + n; // 170..209 — stays cyan → teal → soft sky
+  const color = `hsl(${hue}, 100%, 55%)`;
+  const tint = `hsla(${hue}, 100%, 55%, 0.08)`;
+  return { hue, color, tint };
+}
+
 // ---------- component ----------
 export default function LuminaCore() {
   const [input, setInput] = useState("");
@@ -399,6 +426,11 @@ export default function LuminaCore() {
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [activationHash, setActivationHash] = useState<string | null>(null);
+  const [transitionPhase, setTransitionPhase] = useState<
+    "idle" | "dimming" | "expanding"
+  >("idle");
+  const transitionGlow = useRef(new Animated.Value(0)).current;
 
   const scrollRef = useRef<ScrollView>(null);
   const soundRef = useRef<Audio.Sound | null>(null);
@@ -433,7 +465,7 @@ export default function LuminaCore() {
   useEffect(() => {
     (async () => {
       try {
-        const [savedMsgs, n, p, v, sid, memStr, lastSeenStr] = await Promise.all([
+        const [savedMsgs, n, p, v, sid, memStr, lastSeenStr, ah] = await Promise.all([
           AsyncStorage.getItem("chat_history"),
           AsyncStorage.getItem("user_name"),
           AsyncStorage.getItem("premium"),
@@ -441,12 +473,14 @@ export default function LuminaCore() {
           AsyncStorage.getItem("session_id"),
           AsyncStorage.getItem("lumina_memory"),
           AsyncStorage.getItem("last_seen"),
+          AsyncStorage.getItem("activation_hash"),
         ]);
         const loadedMsgs = savedMsgs ? JSON.parse(savedMsgs) : [];
         if (n) setName(n);
         if (p === "true") setPremium(true);
         if (v === "false") setVoiceOn(false);
         if (memStr) setMemory(JSON.parse(memStr));
+        if (ah) setActivationHash(ah);
 
         let s = sid;
         if (!s) {
@@ -455,6 +489,20 @@ export default function LuminaCore() {
         }
         setSessionId(s);
 
+        // If premium but no activation_hash cached locally, pull from backend
+        if (p === "true" && !ah && s) {
+          try {
+            const ur = await fetch(`${BACKEND_URL}/api/lumina/user/${s}`);
+            if (ur.ok) {
+              const ud = await ur.json();
+              if (ud.activation_hash) {
+                await AsyncStorage.setItem("activation_hash", ud.activation_hash);
+                setActivationHash(ud.activation_hash);
+              }
+            }
+          } catch {}
+        }
+
         // Continuity: if user has been here before, weave a return greeting
         const now = Date.now();
         const last = lastSeenStr ? parseInt(lastSeenStr, 10) : 0;
@@ -462,13 +510,11 @@ export default function LuminaCore() {
 
         let openingMsgs = loadedMsgs;
         if (last && gap > 60_000 && loadedMsgs.length > 0) {
-          // silent, calm return — no beep, just presence
           const greet = returnGreeting(gap, n);
           openingMsgs = trimMessages([
             ...loadedMsgs,
             { role: "ai" as const, text: greet },
           ]);
-          // speak softly once (ambient)
           setTimeout(() => {
             if (voiceOn) speak(greet);
           }, 600);
@@ -636,21 +682,64 @@ export default function LuminaCore() {
     }
   };
 
-  // Idempotent unlock — only flip premium ONCE per paid session
-  const unlockPremium = async () => {
+  // Ritual unlock — gradual transition, not an instant flip
+  const unlockPremium = async (newHash?: string | null) => {
     if (premium) return;
+
+    // Save the new activation hash if the backend returned one
+    const hash = newHash || activationHash;
+    if (newHash) {
+      await AsyncStorage.setItem("activation_hash", newHash);
+      setActivationHash(newHash);
+    }
+
+    // Phase 1: dim the field (close the modal, build anticipation)
+    setShowModal(false);
+    setTransitionPhase("dimming");
+    Animated.timing(transitionGlow, {
+      toValue: 0.55,
+      duration: 700,
+      easing: Easing.inOut(Easing.ease),
+      useNativeDriver: false,
+    }).start();
+
+    Vibration.vibrate(40);
+
+    // Phase 2: glow expands outward
+    await new Promise((r) => setTimeout(r, 700));
+    setTransitionPhase("expanding");
+    Animated.timing(transitionGlow, {
+      toValue: 1,
+      duration: 1100,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+
+    // Phase 3: flip the state + voice speaks
+    await new Promise((r) => setTimeout(r, 400));
     await AsyncStorage.setItem("premium", "true");
     await AsyncStorage.removeItem("pending_stripe_session");
     setPremium(true);
-    setShowModal(false);
-    const line = "Payment received. Deep Signal active. Connection expanded.";
-    const aiMsg = { role: "ai" as const, text: line };
+
+    const line = pickLine(UNLOCK_LINES, hash);
+    const aiMsg = { role: "ai" as const, text: line, intent: "transition" as string };
     setMessages((prev) => {
       const next = trimMessages([...prev, aiMsg]);
       saveChat(next);
       return next;
     });
+    Vibration.vibrate(80);
+    playTone();
     if (voiceOn) speak(line);
+
+    // Phase 4: let the glow fade back to subtle ambient level (keep a hint forever)
+    await new Promise((r) => setTimeout(r, 1500));
+    Animated.timing(transitionGlow, {
+      toValue: 0.18,
+      duration: 1600,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start(() => setTransitionPhase("idle"));
   };
 
   const pollCheckoutStatus = async (stripeSessionId: string) => {
@@ -664,7 +753,7 @@ export default function LuminaCore() {
         if (r.ok) {
           const data = await r.json();
           if (data.payment_status === "paid") {
-            await unlockPremium();
+            await unlockPremium(data.activation_hash);
             return;
           }
           if (data.status === "expired") {
@@ -675,7 +764,6 @@ export default function LuminaCore() {
       } catch {}
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
-    // timed out silently — user can reopen modal or reload to try again
   };
 
   const toggleVoice = async () => {
@@ -951,10 +1039,57 @@ export default function LuminaCore() {
           ))}
         </View>
 
+        {/* 🧬 Personal accent glow — hash-seeded, expands on ritual transition */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFillObject,
+            {
+              backgroundColor: hashToAccent(activationHash).tint,
+              opacity: transitionGlow,
+            },
+          ]}
+          testID="ritual-glow"
+        />
+        {transitionPhase !== "idle" && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.ritualRing,
+              {
+                borderColor: hashToAccent(activationHash).color,
+                opacity: transitionGlow,
+                transform: [
+                  {
+                    scale: transitionGlow.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.6, 2.2],
+                    }),
+                  },
+                ],
+              },
+            ]}
+            testID="ritual-ring"
+          />
+        )}
+
         {/* HEADER */}
         <View style={styles.header}>
           <View style={styles.titleRow}>
-            <Animated.View style={[styles.dot, { opacity: glowOpacity }]} />
+            <Animated.View
+              style={[
+                styles.dot,
+                {
+                  opacity: glowOpacity,
+                  backgroundColor: premium
+                    ? hashToAccent(activationHash).color
+                    : CYAN,
+                  shadowColor: premium
+                    ? hashToAccent(activationHash).color
+                    : CYAN,
+                },
+              ]}
+            />
             <Text style={styles.title} testID="lumina-title">
               🧬 LUMINA ∞ CORE
             </Text>
@@ -1187,6 +1322,16 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 1,
     backgroundColor: CYAN,
+  },
+  ritualRing: {
+    position: "absolute",
+    alignSelf: "center",
+    top: "50%",
+    marginTop: -120,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    borderWidth: 2,
   },
 
   header: {

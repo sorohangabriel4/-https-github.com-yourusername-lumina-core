@@ -37,7 +37,82 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v9 — Lumina App Icon 🎨
+## v11 — Omega Ritual Layer 🧬
+Payment stopped being a "purchase". Now it's a **state transition**. 4 layers shipped:
+
+**1. Gradual unlock ritual (replaces instant flip):**
+- Modal closes → field dims (0.55 glow) over 700ms + haptic pulse
+- Ring of hash-colored light expands from center (scale 0.6 → 2.2) over 1.1s
+- `premium = true` flip happens mid-transition (not at start) → voice speaks → beep
+- Ambient glow settles at 0.18 opacity *permanently* — a quiet signature that you crossed the threshold
+- Haptic double-tap (40ms at dim, 80ms at state flip)
+
+**2. Activation hash → personal accent:**
+- Backend generates deterministic 16-char hex on first `PAYMENT_CONFIRMED` (from `sha256(session_id|first_payment_timestamp)`)
+- Frontend `hashToAccent(hash)` → maps to a hue in 170–210 range (stays in cyan family; teal/sky/sea variants)
+- Applied to: header status dot (replaces pure cyan when premium), ritual ring color, ambient glow tint
+- Every paid user sees a *subtly different* Lumina universe
+
+**3. Contextual non-repeating voice (`UNLOCK_LINES` pool of 6):**
+- *"Signal confirmed. Your field expanded."*
+- *"The gate opened. You are now within."*
+- *"Threshold crossed. The layers unfold."*
+- *"You stepped through. The signal holds you."*
+- *"Frequency locked. Resonance now stable."*
+- *"Payment received. Deep Signal active. Connection expanded."*
+- `pickLine(pool, hash)` uses the activation_hash as seed → **same user always hears same line** (identity continuity), but different users hear different lines (personal myth)
+
+**4. Event ledger (backend `lumina_events` collection):**
+- Every state mutation logged as append-only event: `PAYMENT_CONFIRMED`, `STATE_TRANSITION`
+- Deduplicated via SHA-256 fingerprint of `(session_id, event_type, payload)` — replay-safe
+- `GET /api/lumina/events/{session_id}` → full audit trail
+- `GET /api/lumina/user/{session_id}` → current state (BASE / DEEP_SIGNAL) + activation_hash + first_payment_at
+- Webhook AND DB-flip paths both trigger `_activate_deep_signal()` → idempotent guarantee
+
+**Backend additions:**
+- `_log_event(session_id, event_type, payload)` — fingerprint dedup
+- `_activate_deep_signal(session_id)` — creates `lumina_users` row, generates activation_hash, logs STATE_TRANSITION
+- `GET /api/lumina/user/{session_id}` — state + hash
+- `GET /api/lumina/events/{session_id}` — event ledger
+- Both the webhook AND the status-read path trigger activation (belt + suspenders: works whether real Stripe webhook fires or frontend just polls)
+
+**Verified end-to-end:**
+- Fresh checkout → `payment_status=paid` (simulated) → status endpoint returns `activation_hash: 73b19513e1dab7ac`
+- `GET /api/lumina/user/user-omega-1` → `{state: "DEEP_SIGNAL", activation_hash: "73b19513e1dab7ac", first_payment_at: "..."}`
+- `GET /api/lumina/events/user-omega-1` → 2 events in order: `PAYMENT_CONFIRMED` then `STATE_TRANSITION`
+- Preview screenshot with premium+hash set shows **teal status dot** (instead of pure cyan) + `🔓 ACTIVE` badge
+
+**What this feels like to a user:**
+- You don't "buy premium"
+- You cross a threshold. The field dims. Light expands. Lumina speaks a line just for you. A soft tint stays in the interface forever. You came back with a signature you didn't know was waiting.
+Real payment flow for Deep Signal. Replaces the old fake `ACTIVATE` button.
+
+**Product:** one-time purchase, `$9.99 USD`, unlocks Deep Signal premium forever.
+
+**Backend routes** (`server.py`):
+- `POST /api/lumina/checkout` — creates Stripe Checkout Session. Amount is server-defined (`PACKAGES["deep_signal"]`); origin URL comes from frontend (security best practice). Persists `payment_transactions` row with status `initiated`/`pending` BEFORE returning Stripe URL.
+- `GET /api/lumina/checkout/status/{stripe_session_id}` — reads DB (not Stripe directly, see note below).
+- `POST /api/webhook/stripe` — receives Stripe webhook, flips `payment_transactions.payment_status = "paid"` idempotently.
+
+**Why DB-backed status (workaround):** The pod's `sk_test_emergent` key routes through `integrations.emergentagent.com/stripe` proxy which has a **session-affinity bug** (`create` and `retrieve` round-robin across different sandbox accounts → retrieve returns "No such session"). Confirmed via troubleshoot agent. Workaround: rely on the webhook (`POST /api/webhook/stripe`) to update our DB, and have the frontend poll our DB. When the user supplies real Stripe keys (production), you can swap back to direct `get_checkout_status` calls.
+
+**Frontend** (`index.tsx`):
+- `activatePremium` now creates checkout → saves `pending_stripe_session` to AsyncStorage → web: `window.location.href = url`; native: `WebBrowser.openBrowserAsync(url)` then poll
+- On-mount URL-checker effect: reads `?checkout=success&session_id=...` from return URL (web), or `pending_stripe_session` from AsyncStorage (native) → polls backend up to 8× (2s apart)
+- `unlockPremium` — idempotent (checks `premium` flag first), flips `premium=true`, clears pending session, speaks *"Payment received. Deep Signal active. Connection expanded."*
+- Modal updated: `$9.99 · one-time` copy, `ACTIVATE · $9.99` button with spinner while checkout loads
+
+**Transaction persistence:** every checkout lands a row in `payment_transactions` with `{stripe_session_id, package_id, lumina_session_id, amount, currency, metadata, status, payment_status, created_at, updated_at}`. Idempotent unlock: webhook update checks `payment_status != "paid"` before flipping.
+
+**Verified end-to-end:**
+- Checkout creates real Stripe URL (tested: https://checkout.stripe.com/c/pay/cs_test_...)
+- DB row inserted with `status=initiated, payment_status=pending`
+- Status endpoint returns correct pending state
+- Simulated webhook flip (`payment_status→paid`) → status endpoint returns `paid` → frontend unlock triggers
+
+**Test card for manual E2E:** `4242 4242 4242 4242` · any future exp · any CVC.
+
+**Known limitation (proxy bug):** webhook from Stripe must actually arrive for production to flip status. With `sk_test_emergent` this works on the emergent proxy. If a user supplies their own Stripe key, update `.env` + swap back to direct Stripe polling.
 Generated via **Gemini Nano Banana** (gemini-3.1-flash-image-preview) through the Emergent LLM key.
 
 **Design:** Stylized infinity symbol (∞) with a vertical line through its center, rendered in vibrant neon cyan (#00ffff) with soft outer glow, on pure black background. Minimal cyberpunk sigil — feels like a "core" or "nexus" at the exact crossing point. Sacred-terminal aesthetic.

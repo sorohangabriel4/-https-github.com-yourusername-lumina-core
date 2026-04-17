@@ -4,6 +4,7 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import re
+import hashlib
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -341,36 +342,36 @@ async def create_checkout(req: CheckoutCreate, http_request: Request):
 
 
 @api_router.get("/lumina/checkout/status/{stripe_session_id}")
-async def get_checkout_status(stripe_session_id: str, http_request: Request):
-    if not STRIPE_API_KEY:
-        raise HTTPException(status_code=500, detail="Payments offline: key missing.")
-
-    host_url = str(http_request.base_url)
-    webhook_url = f"{host_url.rstrip('/')}/api/webhook/stripe"
-    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
-    status = await stripe_checkout.get_checkout_status(stripe_session_id)
-
-    # Idempotent update — only flip to "paid" once
-    existing = await db.payment_transactions.find_one(
+async def get_checkout_status(stripe_session_id: str):
+    """Queries our local DB (updated by webhook) instead of calling Stripe directly.
+    If payment_status is 'paid', ensures the user is activated (idempotent) and
+    returns the activation_hash so the frontend can seed personal UI."""
+    tx = await db.payment_transactions.find_one(
         {"stripe_session_id": stripe_session_id}, {"_id": 0}
     )
-    if existing and existing.get("payment_status") != "paid":
-        await db.payment_transactions.update_one(
-            {"stripe_session_id": stripe_session_id},
-            {"$set": {
-                "status": status.status,
-                "payment_status": status.payment_status,
-                "amount_total": status.amount_total,
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-            }},
-        )
+    if not tx:
+        raise HTTPException(status_code=404, detail="Session not found.")
+
+    activation_hash = None
+    if tx.get("payment_status") == "paid":
+        lumina_sid = (tx.get("metadata") or {}).get("lumina_session_id") or tx.get("lumina_session_id")
+        if lumina_sid:
+            await _log_event(
+                lumina_sid,
+                "PAYMENT_CONFIRMED",
+                {"stripe_session_id": stripe_session_id, "amount": tx.get("amount")},
+            )
+            user = await _activate_deep_signal(lumina_sid)
+            if user:
+                activation_hash = user.get("activation_hash")
 
     return {
-        "status": status.status,
-        "payment_status": status.payment_status,
-        "amount_total": status.amount_total,
-        "currency": status.currency,
-        "metadata": status.metadata,
+        "status": tx.get("status", "pending"),
+        "payment_status": tx.get("payment_status", "pending"),
+        "amount_total": int(tx.get("amount", 0) * 100),
+        "currency": tx.get("currency", "usd"),
+        "metadata": tx.get("metadata", {}),
+        "activation_hash": activation_hash,
     }
 
 
@@ -401,7 +402,100 @@ async def stripe_webhook(request: Request):
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 }},
             )
+            # log canonical event to the immutable ledger
+            if event.payment_status == "paid":
+                lumina_sid = (existing.get("metadata") or {}).get("lumina_session_id") or ""
+                await _log_event(
+                    lumina_sid,
+                    "PAYMENT_CONFIRMED",
+                    {
+                        "stripe_session_id": event.session_id,
+                        "amount": existing.get("amount"),
+                        "currency": existing.get("currency"),
+                    },
+                )
+                await _activate_deep_signal(lumina_sid)
     return {"ok": True}
+
+
+# ===== 🧬 EVENT LEDGER + ACTIVATION =====
+async def _log_event(lumina_session_id: str, event_type: str, payload: dict):
+    """Append-only event ledger. Deduplicated by (session_id, event_type, payload_hash)."""
+    fp_src = f"{lumina_session_id}|{event_type}|{payload}"
+    fingerprint = hashlib.sha256(fp_src.encode()).hexdigest()[:32]
+    existing = await db.lumina_events.find_one(
+        {"fingerprint": fingerprint}, {"_id": 0}
+    )
+    if existing:
+        return existing
+    doc = {
+        "id": str(uuid.uuid4()),
+        "session_id": lumina_session_id,
+        "event_type": event_type,
+        "payload": payload,
+        "fingerprint": fingerprint,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.lumina_events.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+async def _activate_deep_signal(lumina_session_id: str):
+    """Create / update the lumina_users state. Generates a deterministic
+    activation_hash the first time (seed for personal UI accent + sigil)."""
+    if not lumina_session_id:
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    existing = await db.lumina_users.find_one(
+        {"session_id": lumina_session_id}, {"_id": 0}
+    )
+    if existing and existing.get("state") == "DEEP_SIGNAL":
+        return existing
+
+    # deterministic hash from session + first-paid timestamp
+    seed_src = f"{lumina_session_id}|{now}"
+    activation_hash = hashlib.sha256(seed_src.encode()).hexdigest()[:16]
+
+    await db.lumina_users.update_one(
+        {"session_id": lumina_session_id},
+        {"$set": {
+            "session_id": lumina_session_id,
+            "state": "DEEP_SIGNAL",
+            "activation_hash": activation_hash,
+            "first_payment_at": now,
+            "updated_at": now,
+        }, "$setOnInsert": {"created_at": now}},
+        upsert=True,
+    )
+    await _log_event(
+        lumina_session_id,
+        "STATE_TRANSITION",
+        {"to": "DEEP_SIGNAL", "activation_hash": activation_hash},
+    )
+    return await db.lumina_users.find_one(
+        {"session_id": lumina_session_id}, {"_id": 0}
+    )
+
+
+@api_router.get("/lumina/user/{session_id}")
+async def get_user_state(session_id: str):
+    user = await db.lumina_users.find_one({"session_id": session_id}, {"_id": 0})
+    if not user:
+        return {"state": "BASE", "activation_hash": None, "first_payment_at": None}
+    return {
+        "state": user.get("state", "BASE"),
+        "activation_hash": user.get("activation_hash"),
+        "first_payment_at": user.get("first_payment_at"),
+    }
+
+
+@api_router.get("/lumina/events/{session_id}")
+async def get_events(session_id: str, limit: int = 100):
+    rows = await db.lumina_events.find(
+        {"session_id": session_id}, {"_id": 0}
+    ).sort("timestamp", -1).to_list(limit)
+    return {"events": list(reversed(rows))}
 
 
 app.include_router(api_router)
