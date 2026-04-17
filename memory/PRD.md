@@ -37,7 +37,35 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v7 — Money Result Cards 📊
+## v8 — APK Build Ready 📱
+Config wired. You run `eas build` on your machine (one-time Expo login needed).
+
+**Config updated:**
+- `app.json` — name **Lumina**, slug `lumina-core`, package `app.lumina.core`, versionCode 1, dark UI, black splash, mic + speech permissions (iOS + Android), `@jamsch/expo-speech-recognition` plugin wired for native voice
+- `eas.json` — three profiles:
+  - **development** → dev-client APK (live reload with Metro)
+  - **preview** → standalone APK (shareable, installs anywhere)
+  - **production** → AAB (Google Play Store)
+- `EXPO_PUBLIC_BACKEND_URL` baked into every profile — points to live preview backend
+
+**User build commands** (documented in `/app/APK_BUILD_GUIDE.md`):
+```bash
+npm install -g eas-cli
+eas login
+cd /app/frontend && eas init
+eas build --platform android --profile preview
+```
+~10–15 min on Expo's free tier → downloadable `.apk`.
+
+**Why this needs a dev/standalone build and not Expo Go:** `@jamsch/expo-speech-recognition` is a native module. Expo Go doesn't ship custom native modules, so voice input would fail there. The `preview` profile bakes it in natively — everything works on device.
+
+**Post-install feature matrix** (what works when installed on a phone):
+- ✅ Voice loop (🎤 → speak → transcribe → Lumina speaks)
+- ✅ Deep Signal (Omega Router: Claude/GPT/Gemini)
+- ✅ Money cards + sparklines
+- ✅ Forever Mode (persistent + contextual return greeting)
+- ✅ Haptics + preloaded beep
+- ✅ All speed + continuity + network-recovery guardrails
 Finance calculations now render as **inline visual cards** inside AI bubbles — chat-first trading aesthetic, no dashboards, no menus.
 
 **`FinanceCardView` component** (in-bubble, only appears for financeCalc responses):
