@@ -840,14 +840,37 @@ export default function LuminaCore() {
     } catch {}
   };
 
-  // locked voice personality — faster & cleaner
-  const speak = (text: string) => {
-    Speech.stop();
-    Speech.speak(text, {
-      language: "en-US",
-      pitch: 1.05,
-      rate: 0.95,
-    });
+  // locked voice personality — hardened: guards empty text, wraps stop/speak,
+  // uses a lock to prevent overlapping TTS calls from racing.
+  const isSpeakingRef = useRef(false);
+  const speak = (text?: string | null) => {
+    if (!text || typeof text !== "string") return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (isSpeakingRef.current) {
+      // preempt — cut the previous utterance so the new one takes over cleanly
+      try { Speech.stop(); } catch {}
+    }
+    isSpeakingRef.current = true;
+    try {
+      Speech.stop();
+      Speech.speak(trimmed, {
+        language: "en-US",
+        pitch: 1.05,
+        rate: 0.95,
+        onDone: () => {
+          isSpeakingRef.current = false;
+        },
+        onError: () => {
+          isSpeakingRef.current = false;
+        },
+        onStopped: () => {
+          isSpeakingRef.current = false;
+        },
+      });
+    } catch {
+      isSpeakingRef.current = false;
+    }
   };
 
   // deep signal call — returns reply + routing metadata

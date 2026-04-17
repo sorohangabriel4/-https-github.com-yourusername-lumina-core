@@ -37,7 +37,29 @@ A calm, aware AI companion that feels like a quiet presence — not a chatbot. C
 3. Real payment for Deep Signal (Stripe) — currently test activation
 4. EAS Build for installable APK / Play Store
 
-## v12 — Offline Brain 🧠
+## v13 — Voice Hardening 🛡️
+Sealed the `speak()` gateway against the 4 common crash modes.
+
+**Before:** raw function — `speak(text)` → `Speech.stop(); Speech.speak(text, {...})` with no guards.
+
+**After:** controlled gateway with 5 layers of defense:
+1. **Null / undefined / non-string guard** — returns silently if text is missing (fixes "speak(undefined) boom")
+2. **Empty / whitespace guard** — returns silently if trimmed string is empty
+3. **Try/catch around `Speech.stop()`** — some Web Speech implementations throw when nothing is speaking
+4. **Try/catch around `Speech.speak()`** — catches TTS-engine-not-ready and other async-init errors
+5. **`isSpeakingRef` lock with preempt semantics** — new lines cut the previous utterance cleanly; `onDone`/`onError`/`onStopped` callbacks release the lock deterministically
+
+**Preempt > block:** chose preemption (new line interrupts current) over blocking (new line dropped) because Lumina should feel responsive. If you tap send twice fast, the second reply speaks — not silent.
+
+**Affected call sites** (all now safe with nullable arg):
+- `speak(greet)` on return greeting (line ~572)
+- `speak(line)` on ritual unlock (line ~786)
+- `speak(response)` on every send (line ~990)
+- All `pickLine()`-sourced lines (line ~777) — pool is guaranteed non-empty but now guarded anyway
+
+**Not changed** because they're already safe:
+- `playTone()` already wraps `soundRef.current?.replayAsync()` in try/catch
+- `Speech.stop()` calls in mic-start, toggleVoice, clearChat — already intentional / idempotent
 Lumina now remembers you across sessions. Two-layer brain: local (AsyncStorage, offline-capable) + cloud (MongoDB, reinforcement-scored).
 
 **Backend — `lumina_facts` collection:**
