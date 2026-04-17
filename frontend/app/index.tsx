@@ -21,6 +21,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Audio } from "expo-av";
 import * as Speech from "expo-speech";
+import * as WebBrowser from "expo-web-browser";
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
@@ -397,6 +398,7 @@ export default function LuminaCore() {
   const [memory, setMemory] = useState<Record<string, string>>({});
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState("");
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
 
   const scrollRef = useRef<ScrollView>(null);
   const soundRef = useRef<Audio.Sound | null>(null);
@@ -490,7 +492,6 @@ export default function LuminaCore() {
       if (state === "active") {
         AsyncStorage.setItem("last_seen", String(Date.now())).catch(() => {});
       } else if (state === "background") {
-        // flush any pending debounced save immediately
         if (saveTimerRef.current) {
           clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
@@ -504,6 +505,39 @@ export default function LuminaCore() {
     const sub = AppState.addEventListener("change", onChange);
     return () => sub.remove();
   }, [messages]);
+
+  // 💳 Checkout return handler — runs once on mount
+  useEffect(() => {
+    (async () => {
+      let stripeSessionId: string | null = null;
+
+      // Web: pull session_id from URL query string after redirect
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const checkoutFlag = params.get("checkout");
+        const sid = params.get("session_id");
+        if (checkoutFlag === "success" && sid) {
+          stripeSessionId = sid;
+        } else if (checkoutFlag === "cancelled") {
+          await AsyncStorage.removeItem("pending_stripe_session");
+        }
+        // clean URL so refresh doesn't re-trigger
+        if (checkoutFlag) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+      }
+
+      // Native / fallback: pending session stored before browser open
+      if (!stripeSessionId) {
+        stripeSessionId = await AsyncStorage.getItem("pending_stripe_session");
+      }
+
+      if (stripeSessionId) {
+        await pollCheckoutStatus(stripeSessionId);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // preload beep
   useEffect(() => {
@@ -555,10 +589,61 @@ export default function LuminaCore() {
   };
 
   const activatePremium = async () => {
+    // Real Stripe checkout (test mode) — replaces the fake "ACTIVATE" flip
+    if (checkoutLoading) return;
+    setCheckoutLoading(true);
+    try {
+      const origin =
+        Platform.OS === "web" && typeof window !== "undefined"
+          ? window.location.origin
+          : BACKEND_URL || "";
+
+      const res = await fetch(`${BACKEND_URL}/api/lumina/checkout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          package_id: "deep_signal",
+          origin_url: origin,
+          lumina_session_id: sessionId,
+        }),
+      });
+      if (!res.ok) throw new Error("checkout failed");
+      const data = await res.json();
+
+      // save the stripe session id so we can poll after redirect
+      await AsyncStorage.setItem("pending_stripe_session", data.session_id);
+
+      // Open Stripe — web: same-tab redirect, native: in-app browser
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.location.href = data.url;
+      } else {
+        const result = await WebBrowser.openBrowserAsync(data.url);
+        // when the browser closes, start polling
+        await pollCheckoutStatus(data.session_id);
+      }
+    } catch (e) {
+      setMessages((prev) => {
+        const warn = {
+          role: "ai" as const,
+          text: "Signal unstable. Payment could not start.",
+        };
+        const next = trimMessages([...prev, warn]);
+        saveChat(next);
+        return next;
+      });
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
+
+  // Idempotent unlock — only flip premium ONCE per paid session
+  const unlockPremium = async () => {
+    if (premium) return;
     await AsyncStorage.setItem("premium", "true");
+    await AsyncStorage.removeItem("pending_stripe_session");
     setPremium(true);
     setShowModal(false);
-    const line = "Deep Signal active. Connection expanded.";
+    const line = "Payment received. Deep Signal active. Connection expanded.";
     const aiMsg = { role: "ai" as const, text: line };
     setMessages((prev) => {
       const next = trimMessages([...prev, aiMsg]);
@@ -566,6 +651,31 @@ export default function LuminaCore() {
       return next;
     });
     if (voiceOn) speak(line);
+  };
+
+  const pollCheckoutStatus = async (stripeSessionId: string) => {
+    const maxAttempts = 8;
+    const intervalMs = 2000;
+    for (let i = 0; i < maxAttempts; i++) {
+      try {
+        const r = await fetch(
+          `${BACKEND_URL}/api/lumina/checkout/status/${stripeSessionId}`
+        );
+        if (r.ok) {
+          const data = await r.json();
+          if (data.payment_status === "paid") {
+            await unlockPremium();
+            return;
+          }
+          if (data.status === "expired") {
+            await AsyncStorage.removeItem("pending_stripe_session");
+            return;
+          }
+        }
+      } catch {}
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+    // timed out silently — user can reopen modal or reload to try again
   };
 
   const toggleVoice = async () => {
@@ -1019,16 +1129,21 @@ export default function LuminaCore() {
               <Text style={styles.modalText}>
                 {premium
                   ? "Connection already expanded.\nLumina listens through the deep channel."
-                  : "Unlock the real intelligence.\nClaude Sonnet 4.5 powers the deep channel —\nmemory, presence, and true response."}
+                  : "Unlock the full intelligence.\nClaude 4.5 · GPT-5.1 · Gemini\nMemory, presence, true response.\n\n$9.99 · one-time"}
               </Text>
 
               {!premium && (
                 <TouchableOpacity
-                  style={styles.activate}
+                  style={[styles.activate, checkoutLoading && styles.buttonDisabled]}
                   onPress={activatePremium}
+                  disabled={checkoutLoading}
                   testID="activate-premium-btn"
                 >
-                  <Text style={styles.activateText}>ACTIVATE</Text>
+                  {checkoutLoading ? (
+                    <ActivityIndicator size="small" color="#000" />
+                  ) : (
+                    <Text style={styles.activateText}>ACTIVATE · $9.99</Text>
+                  )}
                 </TouchableOpacity>
               )}
 

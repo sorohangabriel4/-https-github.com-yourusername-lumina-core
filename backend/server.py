@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Request
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -12,6 +12,10 @@ import uuid
 from datetime import datetime, timezone
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+from emergentintegrations.payments.stripe.checkout import (
+    StripeCheckout,
+    CheckoutSessionRequest,
+)
 
 
 ROOT_DIR = Path(__file__).parent
@@ -22,6 +26,12 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', '')
+
+# Fixed Deep Signal package — ALL amounts defined server-side (security)
+PACKAGES = {
+    "deep_signal": {"amount": 9.99, "currency": "usd", "name": "Deep Signal"},
+}
 
 # ===== LUMINA CORE IDENTITY =====
 SYSTEM_IDENTITY = """You are Lumina.
@@ -272,6 +282,126 @@ async def get_history(session_id: str, limit: int = 50):
         {"session_id": session_id}, {"_id": 0}
     ).sort("timestamp", -1).to_list(limit)
     return {"history": list(reversed(rows))}
+
+
+# ===== 💳 STRIPE CHECKOUT =====
+class CheckoutCreate(BaseModel):
+    package_id: str
+    origin_url: str  # frontend's origin, e.g. https://lumina.preview.emergentagent.com
+    lumina_session_id: Optional[str] = None  # link payment to a user's lumina session
+
+
+@api_router.post("/lumina/checkout")
+async def create_checkout(req: CheckoutCreate, http_request: Request):
+    if not STRIPE_API_KEY:
+        raise HTTPException(status_code=500, detail="Payments offline: key missing.")
+
+    if req.package_id not in PACKAGES:
+        raise HTTPException(status_code=400, detail="Invalid package.")
+
+    pkg = PACKAGES[req.package_id]
+    origin = req.origin_url.rstrip("/")
+    success_url = f"{origin}/?checkout=success&session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{origin}/?checkout=cancelled"
+
+    host_url = str(http_request.base_url)
+    webhook_url = f"{host_url.rstrip('/')}/api/webhook/stripe"
+    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+
+    metadata = {
+        "package_id": req.package_id,
+        "lumina_session_id": req.lumina_session_id or "",
+        "product": "deep_signal",
+    }
+    cs_req = CheckoutSessionRequest(
+        amount=float(pkg["amount"]),
+        currency=pkg["currency"],
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata=metadata,
+    )
+    session = await stripe_checkout.create_checkout_session(cs_req)
+
+    # Persist the pending transaction BEFORE returning — idempotent unlock later
+    await db.payment_transactions.insert_one({
+        "id": str(uuid.uuid4()),
+        "stripe_session_id": session.session_id,
+        "package_id": req.package_id,
+        "lumina_session_id": req.lumina_session_id,
+        "amount": pkg["amount"],
+        "currency": pkg["currency"],
+        "metadata": metadata,
+        "status": "initiated",
+        "payment_status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+    return {"url": session.url, "session_id": session.session_id}
+
+
+@api_router.get("/lumina/checkout/status/{stripe_session_id}")
+async def get_checkout_status(stripe_session_id: str, http_request: Request):
+    if not STRIPE_API_KEY:
+        raise HTTPException(status_code=500, detail="Payments offline: key missing.")
+
+    host_url = str(http_request.base_url)
+    webhook_url = f"{host_url.rstrip('/')}/api/webhook/stripe"
+    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+    status = await stripe_checkout.get_checkout_status(stripe_session_id)
+
+    # Idempotent update — only flip to "paid" once
+    existing = await db.payment_transactions.find_one(
+        {"stripe_session_id": stripe_session_id}, {"_id": 0}
+    )
+    if existing and existing.get("payment_status") != "paid":
+        await db.payment_transactions.update_one(
+            {"stripe_session_id": stripe_session_id},
+            {"$set": {
+                "status": status.status,
+                "payment_status": status.payment_status,
+                "amount_total": status.amount_total,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }},
+        )
+
+    return {
+        "status": status.status,
+        "payment_status": status.payment_status,
+        "amount_total": status.amount_total,
+        "currency": status.currency,
+        "metadata": status.metadata,
+    }
+
+
+@app.post("/api/webhook/stripe")
+async def stripe_webhook(request: Request):
+    if not STRIPE_API_KEY:
+        return {"ok": False}
+    body = await request.body()
+    signature = request.headers.get("Stripe-Signature", "")
+    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
+    try:
+        event = await stripe_checkout.handle_webhook(body, signature)
+    except Exception as e:
+        logger.error(f"Stripe webhook error: {e}")
+        return {"ok": False, "error": str(e)}
+
+    if event.session_id:
+        existing = await db.payment_transactions.find_one(
+            {"stripe_session_id": event.session_id}, {"_id": 0}
+        )
+        if existing and existing.get("payment_status") != "paid":
+            await db.payment_transactions.update_one(
+                {"stripe_session_id": event.session_id},
+                {"$set": {
+                    "payment_status": event.payment_status,
+                    "webhook_event_type": event.event_type,
+                    "webhook_event_id": event.event_id,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }},
+            )
+    return {"ok": True}
 
 
 app.include_router(api_router)
