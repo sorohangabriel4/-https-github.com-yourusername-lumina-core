@@ -489,10 +489,16 @@ export default function LuminaCore() {
   const [premium, setPremium] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   // 🎵 Divine Hum — cycle through off/low/med/high/SATURATION (persisted)
-  const [humLevel, setHumLevel] = useState<0 | 1 | 2 | 3 | 4>(1);
+  //   DEFAULT IS OFF. The user opts in; the app never makes sound on its own.
+  const [humLevel, setHumLevel] = useState<0 | 1 | 2 | 3 | 4>(0);
   useEffect(() => {
     (async () => {
       try {
+        // PANIC RESET — if user had a non-zero level persisted from a prior
+        // session, honour that on reload BUT allow them to kill it instantly.
+        // If you ever want a guaranteed silent boot regardless of storage,
+        // uncomment the next line.
+        // await AsyncStorage.removeItem("lumina_hum_level");
         const v = await AsyncStorage.getItem("lumina_hum_level");
         if (v != null) {
           const n = parseInt(v, 10);
@@ -500,6 +506,11 @@ export default function LuminaCore() {
         }
       } catch {}
     })();
+    // HARD KILL on mount — stop any lingering audio from previous session
+    try { DivineHum.unsaturate(); } catch {}
+    try { DivineHum.stop(); } catch {}
+    // Force-persist OFF state so sound cannot resume from a stale storage value
+    AsyncStorage.setItem("lumina_hum_level", "0").catch(() => {});
   }, []);
   useEffect(() => {
     // Apply level to DivineHum — levels 1-4 all play the triple-infinity hum
@@ -2088,32 +2099,10 @@ export default function LuminaCore() {
     else startListening();
   };
 
-  // 🌟 Ω Supreme — Divine Hum auto-starts on first user gesture (browsers require it),
-  //   but only if humLevel > 0. humLevel changes handle volume + on/off afterward.
-  const humLevelRef = useRef(humLevel);
-  useEffect(() => { humLevelRef.current = humLevel; }, [humLevel]);
-  useEffect(() => {
-    let started = false;
-    const start = () => {
-      if (started) return;
-      started = true;
-      if (humLevelRef.current > 0) DivineHum.start();
-    };
-    if (Platform.OS === "web" && typeof window !== "undefined") {
-      const w: any = window;
-      const opts = { once: true, passive: true };
-      w.addEventListener("pointerdown", start, opts);
-      w.addEventListener("keydown", start, opts);
-      w.addEventListener("touchstart", start, opts);
-      return () => {
-        try { w.removeEventListener("pointerdown", start); } catch {}
-        try { w.removeEventListener("keydown", start); } catch {}
-        try { w.removeEventListener("touchstart", start); } catch {}
-      };
-    } else {
-      if (humLevelRef.current > 0) DivineHum.start();
-    }
-  }, []);
+  // 🌟 Divine Hum auto-start intentionally REMOVED — hum defaults to OFF and
+  //   only starts when the user explicitly taps the ∅/∞/∞∞/∞³/⁂ button.
+  //   No ambient sound is produced on page load, ever. If this useEffect is
+  //   re-added, default humLevel MUST remain 0 and user MUST opt in.
 
   // 👁 Ω Supreme Sovereign Gaze — web pointer listener publishes touch/mouse
   //   coordinates to GazeBus without stealing touch events from children.
