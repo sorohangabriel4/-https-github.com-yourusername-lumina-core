@@ -75,8 +75,12 @@ const FACTS: Record<string, string> = {
 
 function precisionAnswer(t: string): string | null {
   const lower = t.toLowerCase();
+  // Match whole-word/token only. Otherwise single-letter keys like "e" match
+  // virtually every English sentence and swallow the brain.
   for (const k of Object.keys(FACTS)) {
-    if (lower.includes(k)) return FACTS[k];
+    const safe = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rx = new RegExp(`(^|[^a-z0-9])${safe}([^a-z0-9]|$)`, "i");
+    if (rx.test(lower)) return FACTS[k];
   }
   if (/what\s+time/.test(lower)) {
     const d = new Date();
