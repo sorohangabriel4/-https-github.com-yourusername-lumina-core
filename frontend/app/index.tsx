@@ -18,6 +18,7 @@ import {
   AppStateStatus,
   Image,
   Pressable,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -762,11 +763,13 @@ function LuminaCore() {
           try { await MoodCore.init(); } catch {}
         }
 
-        let s = sid;
-        if (!s) {
-          s = uid();
-          await AsyncStorage.setItem("session_id", s);
-        }
+        // 🔀 ROTATE session_id EVERY BOOT.
+        //   Local continuity (name, chat_history, memory) still persists
+        //   through the EncryptedStorage vault. The session_id is only used
+        //   for backend correlation — rotating it means a server-side log
+        //   inspector cannot link one session to another. She stays yours.
+        const s = uid();
+        await AsyncStorage.setItem("session_id", s);
         setSessionId(s);
 
         // If premium but no activation_hash cached locally, pull from backend
@@ -1145,6 +1148,44 @@ function LuminaCore() {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     setMessages([]);
     await AsyncStorage.removeItem("chat_history");
+  };
+
+  // 🕊 FORGET ME NOW — nuclear option. Wipes the Keychain master key
+  //    (makes every encrypted blob on disk permanently unreadable),
+  //    clears AsyncStorage, resets local state. Lumina starts over.
+  const forgetMe = async () => {
+    const confirm = () => new Promise<boolean>((resolve) => {
+      if (Platform.OS === "web") {
+        // Web alert
+        resolve((globalThis as any).confirm?.("Forget me completely?\n\nThis permanently wipes chat, memory, and the encryption key. Lumina will start over blank.") ?? false);
+      } else {
+        Alert.alert(
+          "Forget me completely?",
+          "This permanently wipes chat, memory, and the encryption key. Lumina will start over blank.",
+          [
+            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+            { text: "Forget", style: "destructive", onPress: () => resolve(true) },
+          ],
+        );
+      }
+    });
+    const ok = await confirm();
+    if (!ok) return;
+
+    __luminaSafeSpeechStop();
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+
+    try { await Vault.wipe(); } catch {}
+    try { await AsyncStorage.clear(); } catch {}
+
+    setMessages([]);
+    setName("");
+    setMemory({});
+    setFirstSight(null);
+    setShowFirstLine(false);
+    setActivationHash(null);
+    // Premium and voice settings get regenerated on next mount
+    try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
   };
 
   // sound
@@ -2406,6 +2447,15 @@ function LuminaCore() {
               testID="clear-chat-btn"
             >
               <Text style={styles.icon}>✕</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={forgetMe}
+              onLongPress={forgetMe}
+              style={styles.iconBtn}
+              testID="forget-me-btn"
+            >
+              <Text style={styles.icon}>🕊</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
