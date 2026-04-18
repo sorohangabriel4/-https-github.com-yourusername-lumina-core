@@ -28,6 +28,8 @@ import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "@jamsch/
 import { EvolutionCore } from "../src/evolution";
 import { VoiceBus } from "../src/voiceBus";
 import { MoodCore } from "../src/mood";
+import { tryPlot, type PlotData } from "../src/math";
+import MathPlot from "../src/components/MathPlot";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const MAX_MESSAGES = 40;
@@ -472,6 +474,7 @@ export default function LuminaCore() {
       card?: FinanceCard;
       imageBase64?: string;
       mimeType?: string;
+      plot?: PlotData;
     }[]
   >([]);
   const [name, setName] = useState<string | null>(null);
@@ -1210,6 +1213,32 @@ export default function LuminaCore() {
           }).catch(() => {})
         )
       );
+    }
+
+    // 🔢 Native SVG math plotter — runs FIRST. If we can parse the user's
+    // expression locally, render it instantly (sub-100ms) and skip the slow
+    // image-generation roundtrip. Falls through to Nano Banana only for
+    // requests we cannot parse (fractals, spirals, conceptual shapes, etc).
+    const PLOT_INTENT_RE = /\b(?:plot|graph|chart|visualize|visualise|draw|sketch|show(?:\s+me)?|render|display)\b/i;
+    if (PLOT_INTENT_RE.test(raw)) {
+      const plot = tryPlot(raw);
+      if (plot) {
+        const caption = `Rendered natively — ${plot.label}`;
+        const aiMsg = {
+          role: "ai" as const,
+          text: caption,
+          intent: "math-plot",
+          model: "local/svg",
+          plot,
+        };
+        const finalMsgs = trimMessages([...nextAfterUser, aiMsg]);
+        setMessages(finalMsgs);
+        saveChat(finalMsgs);
+        playTone();
+        Vibration.vibrate(30);
+        if (voiceOn) speak(`Here is ${plot.label}`);
+        return;
+      }
     }
 
     // 🎨 Image / math visualization intent — route to Gemini Nano Banana
@@ -2052,6 +2081,18 @@ export default function LuminaCore() {
 
               {m.role === "ai" && m.card ? (
                 <FinanceCardView card={m.card} testID={`card-${i}`} />
+              ) : m.role === "ai" && m.plot ? (
+                <View>
+                  <MathPlot
+                    label={m.plot.label}
+                    points={m.plot.points}
+                    xRange={m.plot.xRange}
+                    yRange={m.plot.yRange}
+                  />
+                  {m.text ? (
+                    <Text style={[styles.aiText, { marginTop: 4 }]}>{m.text}</Text>
+                  ) : null}
+                </View>
               ) : m.role === "ai" && m.imageBase64 ? (
                 <View>
                   <Image

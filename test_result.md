@@ -101,3 +101,35 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+
+user_problem_statement: "Transform Lumina into the most advanced AI companion — polished, responsive, persistent, evolving. Latest iteration: add real native mathematical plotting so equations render instantly (sub-100ms) via SVG instead of routing to the image generation model."
+
+frontend:
+  - task: "Native SVG math plotter (instant equation rendering)"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/math.ts, /app/frontend/src/components/MathPlot.tsx, /app/frontend/app/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Shipped Lumina's native math brain. Safe expression evaluator (src/math.ts) parses sin/cos/tan/sqrt/exp/log/abs + polynomials, strips natural-language intent prefixes (plot/graph/draw/show me/visualize), handles y=/f(x)= forms, unicode (x², π, √), unary-minus-before-exponent disambiguation, implicit multiply (2x, 3(x+1)), and auto xRange extraction ('from -3 to 3'). MathPlot.tsx renders a clean amber-on-obsidian SVG (axes, gridlines, zero lines, tick labels, gradient curve with glow) using react-native-svg. Integrated into index.tsx — the native path runs BEFORE the Nano Banana image call, so any parseable expression renders in <100ms; unparseable requests (fractals, spirals, fibonacci) correctly fall through to image gen. Verified visually via screenshot: `plot y = sin(x)` renders instantly with crisp curve, full grid, x∈[-5,5] footnote, and MATH-PLOT intent tag. 18-case parser test all green including -x^2 disambiguation."
+
+metadata:
+  created_by: "main_agent"
+  version: "1.0"
+  test_sequence: 0
+  run_ui: false
+
+test_plan:
+  current_focus:
+    - "Native SVG math plotter — verified via screenshot"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: "Native SVG math plotting is live. Visual confirmation captured (/tmp/lumina_plot.png). No backend changes. If user wants deeper regression coverage, the frontend testing agent can exercise chained prompts (plot, graph, draw, visualize variants)."
