@@ -706,7 +706,10 @@ export default function LuminaCore() {
         ]);
         const loadedMsgs = savedMsgs ? JSON.parse(savedMsgs) : [];
         if (n) setName(n);
-        if (p === "true") setPremium(true);
+        // 🗝 DEEP SIGNAL — permanently unlocked. Every user gets all AI powers.
+        // This replaces the gated `p === "true"` check; premium is now intrinsic.
+        setPremium(true);
+        AsyncStorage.setItem("premium", "true").catch(() => {});
         if (v === "false") setVoiceOn(false);
         if (memStr) setMemory(JSON.parse(memStr));
         if (ah) {
