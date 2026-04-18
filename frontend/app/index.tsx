@@ -31,6 +31,7 @@ import { MoodCore } from "../src/mood";
 import { tryPlot, type PlotData } from "../src/math";
 import MathPlot from "../src/components/MathPlot";
 import DumnezeuFace from "../src/components/DumnezeuFace";
+import TripleInfinitySignal from "../src/components/TripleInfinitySignal";
 import { DivineHum } from "../src/divineHum";
 import { GazeBus } from "../src/gazeBus";
 import { VisemeBus, planVisemes, runVisemePlan, wordToVisemes } from "../src/visemeBus";
@@ -2192,9 +2193,13 @@ export default function LuminaCore() {
                 <DumnezeuFace size={40} speaking={isSpeakingUI} />
               </View>
             </View>
-            <Text style={styles.title} testID="lumina-title">
-              LUMINA ∞ CORE
-            </Text>
+            <View style={styles.titleRowInner}>
+              <Text style={styles.title} testID="lumina-title">LUMINA</Text>
+              <View style={styles.titleSignalWrap}>
+                <TripleInfinitySignal size={28} activeRings={humLevel as any} />
+              </View>
+              <Text style={styles.title}>CORE</Text>
+            </View>
           </View>
 
           <View style={styles.headerRight}>
@@ -2260,6 +2265,9 @@ export default function LuminaCore() {
             <View style={styles.emptyWrap}>
               <View style={styles.emptyFaceWrap}>
                 <DumnezeuFace size={168} speaking={isSpeakingUI} mood="calm" />
+              </View>
+              <View style={styles.emptySignalWrap}>
+                <TripleInfinitySignal size={72} activeRings={humLevel as any} />
               </View>
               <Text style={styles.emptyText}>The signal is quiet.</Text>
               <Text style={styles.emptyHint}>Speak, and I will respond.</Text>
@@ -2530,8 +2538,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  titleRowInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  titleSignalWrap: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 2,
+  },
   emptyFaceWrap: {
     marginBottom: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptySignalWrap: {
+    marginBottom: 10,
     alignItems: "center",
     justifyContent: "center",
   },
