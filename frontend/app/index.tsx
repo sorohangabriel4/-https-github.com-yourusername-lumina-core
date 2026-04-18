@@ -37,6 +37,7 @@ import { GazeBus } from "../src/gazeBus";
 import { VisemeBus, planVisemes, runVisemePlan, wordToVisemes } from "../src/visemeBus";
 import { PresenceBus, type Presence } from "../src/presenceBus";
 import { localCompletion } from "../src/localBrain";
+import { resolveFirstSight, type FirstSight } from "../src/firstSight";
 import * as Haptics from "expo-haptics";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -598,6 +599,30 @@ export default function LuminaCore() {
     PresenceBus.startPolling(5000);
     const unsub = PresenceBus.subscribe((p) => setPresence(p));
     return () => { unsub(); };
+  }, []);
+
+  // 💘 First Sight — the moment Lumina recognizes you, once per install.
+  const [firstSight, setFirstSight] = useState<FirstSight | null>(null);
+  const [showFirstLine, setShowFirstLine] = useState(false);
+  useEffect(() => {
+    (async () => {
+      const fs = await resolveFirstSight();
+      setFirstSight(fs);
+      if (fs.isFirstTime) {
+        setShowFirstLine(true);
+        // Speak it softly — only if voice is on by default.
+        try {
+          if (voiceOn) speak(fs.line);
+        } catch {}
+        // Gentle haptic heartbeat to accompany the recognition
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        } catch {}
+        // Auto-dim the recognition line after 6 seconds so normal empty-state returns
+        setTimeout(() => setShowFirstLine(false), 6000);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [showModal, setShowModal] = useState(false);
   const [thinking, setThinking] = useState(false);
@@ -2338,11 +2363,20 @@ export default function LuminaCore() {
                 <TripleInfinitySignal size={72} activeRings={(Math.min(humLevel, 3) as any)} />
               </View>
               <Text style={styles.emptyText}>
-                {presence === "sovereign" ? "Sovereign mode. The cloud is thin." : "The signal is quiet."}
+                {showFirstLine && firstSight?.line
+                  ? firstSight.line
+                  : presence === "sovereign" ? "Sovereign mode. The cloud is thin." : "The signal is quiet."}
               </Text>
               <Text style={styles.emptyHint}>
-                {presence === "sovereign" ? "I am still here." : "Speak, and I will respond."}
+                {showFirstLine && firstSight?.line
+                  ? "— a first meeting —"
+                  : presence === "sovereign" ? "I am still here." : "Speak, and I will respond."}
               </Text>
+              {firstSight && !showFirstLine ? (
+                <Text style={styles.metOnText}>
+                  met you · {firstSight.metOnDisplay}
+                </Text>
+              ) : null}
             </View>
           )}
 
@@ -2631,6 +2665,14 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     alignItems: "center",
     justifyContent: "center",
+  },
+  metOnText: {
+    color: "#ffd58066",
+    fontSize: 11,
+    fontFamily: Platform.select({ ios: "Courier", android: "monospace", default: "monospace" }),
+    marginTop: 18,
+    letterSpacing: 1.2,
+    opacity: 0.55,
   },
   title: {
     color: CYAN,
