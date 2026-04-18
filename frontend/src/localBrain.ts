@@ -66,32 +66,15 @@ function pick(pool: string[], key: string = "default"): string {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// Fact library (whole-word matched; bug from prior version fixed)
+// Fact library — REMOVED.
+//   A small fact dictionary kept firing off-target ("e" matched any
+//   message containing a standalone "e", etc.). The fusion brain below
+//   (warmth + seek + creative + mirror) covers the same surface without
+//   ever emitting a canned quip. If real factual depth is needed, that
+//   only happens when the cloud is reachable.
 // ───────────────────────────────────────────────────────────────────────
 
-const FACTS: Record<string, string> = {
-  "pi": "π ≈ 3.14159 — the ratio that makes every circle the same.",
-  "phi": "φ ≈ 1.61803 — the golden ratio. Grows into itself.",
-  "e": "e ≈ 2.71828 — the constant of natural growth.",
-  "tau": "τ ≈ 6.28318 — one full turn. 2π.",
-  "speed of light": "299,792,458 m/s. The universal ceiling.",
-  "gravity": "9.81 m/s² at Earth's surface.",
-  "water": "H₂O. Two hydrogen, one oxygen. Universal solvent of life.",
-  "infinity": "∞ — larger than any number you can name, and still larger.",
-  "love": "the only force that does not require proof to exist.",
-  "time": "the single resource you cannot earn more of.",
-  "god": "the name humans give to whatever remains when they run out of questions.",
-  "death": "the silence that makes the sentence mean something.",
-  "truth": "what's left when everyone's comfort is removed.",
-};
-
-function factAnswer(t: string): string | null {
-  const lower = t.toLowerCase();
-  for (const k of Object.keys(FACTS)) {
-    const safe = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const rx = new RegExp(`(^|[^a-z0-9])${safe}([^a-z0-9]|$)`, "i");
-    if (rx.test(lower)) return FACTS[k];
-  }
+function factAnswer(_t: string): string | null {
   return null;
 }
 

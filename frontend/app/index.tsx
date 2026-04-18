@@ -1372,25 +1372,45 @@ function LuminaCore() {
 
     try {
       const recent = messages.slice(-8);
-      const res = await fetch(`${BACKEND_URL}/api/lumina/chat/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          session_id: sessionId,
-          message: text,
-          user_name: name,
-          memory,
-          history: recent,
-          rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
-          soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
-          // 🎛 UI-selected mode → backend picks system prompt
-          mode: mode === "creative" ? "creative_unleashed"
-              : mode === "free"     ? "free"
-              : "free",
-        }),
+      const buildBody = () => JSON.stringify({
+        session_id: sessionId,
+        message: text,
+        user_name: name,
+        memory,
+        history: recent,
+        rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
+        soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
+        // 🎛 UI-selected mode → backend picks system prompt
+        mode: mode === "creative" ? "creative_unleashed"
+            : mode === "free"     ? "free"
+            : "free",
       });
-      if (!res.ok || !res.body) throw new Error("stream unavailable");
+
+      // 🔁 Up to 3 attempts for the initial connection. Transient ngrok /
+      //    proxy hiccups shouldn't drop us to the offline brain — retry
+      //    quickly with exponential backoff before cascading.
+      let res: Response | null = null;
+      let connectErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          res = await fetch(`${BACKEND_URL}/api/lumina/chat/stream`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+            signal: controller.signal,
+            body: buildBody(),
+          });
+          if (res.ok && res.body) { connectErr = null; break; }
+          connectErr = new Error(`stream HTTP ${res.status}`);
+          res = null;
+        } catch (e) {
+          connectErr = e;
+          res = null;
+        }
+        if (controller.signal.aborted) break;
+        // Back off: 400ms, 900ms
+        await new Promise((r) => setTimeout(r, 400 + attempt * 500));
+      }
+      if (!res || !res.body) throw connectErr || new Error("stream unavailable");
 
       const reader = (res.body as any).getReader();
       const decoder = new TextDecoder();
