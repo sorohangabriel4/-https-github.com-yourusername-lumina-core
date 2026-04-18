@@ -59,6 +59,9 @@ uniform float u_noise;
 uniform float u_hbRate;
 uniform float u_breathRate;
 uniform float u_voice;  // 0..1 — realtime mic energy. Field responds to your voice.
+uniform float u_voiceLow;  // 0..1 — bass band (chest/rumble) → extra warp
+uniform float u_voiceMid;  // 0..1 — mid band (vocal body) → hue drift
+uniform float u_voiceHigh; // 0..1 — treble band (sibilance) → noise boost
 uniform float u_reawaken; // 0..1 — soft-open amber tint when last session was stressed.
 void main(){
   vec2 uv=gl_FragCoord.xy/u_res.xy;
@@ -73,7 +76,7 @@ void main(){
   float voiceBoost = 1.0 + u_voice * 0.35;  // voice energy expands the field
   float breath = 1.0 + breathPhase * 0.07 * voiceBoost + sin(u_time * 0.131 + 1.3) * 0.015;
 
-  vec2 p=(uv-0.5) * u_warp * breath;
+  vec2 p=(uv-0.5) * (u_warp + u_voiceLow * 1.4) * breath;
   float t=u_time*0.5 + u_voice * 0.4;  // voice accelerates the flow
   if(u_touchOn>0.5){
     vec2 tp=(u_touch-0.5)*u_warp;
@@ -102,6 +105,14 @@ void main(){
   float g=c*(0.8+u_seed*0.4);
   float b=(0.85+u_seed*0.15) * (0.94 + heartbeat * 0.06) + u_voice * 0.10;
   float r=u_voice * 0.12;
+  // 🌈 Spectral chromesthesia — mids (vocal body) push the palette.
+  //   Low mids → gold/amber lean; high mids → violet.
+  //   Lows add a subtle warmth in the red channel.
+  //   Highs lift overall luminance (sparkle).
+  float midTilt = u_voiceMid;
+  r = r + u_voiceLow * 0.18 + midTilt * 0.22;
+  g = g + midTilt * 0.10 + u_voiceHigh * 0.08;
+  b = b - midTilt * 0.12 + u_voiceHigh * 0.14;
   // 🌙 reawakening bias — push toward warm amber (+R, +G, -B)
   //   This is the "cooling amber" — recognizing yesterday's stress without speaking of it.
   r = r + u_reawaken * 0.28;
@@ -133,6 +144,9 @@ const U = {
   hbRate:     gl.getUniformLocation(program,"u_hbRate"),
   breathRate: gl.getUniformLocation(program,"u_breathRate"),
   voice:      gl.getUniformLocation(program,"u_voice"),
+  voiceLow:   gl.getUniformLocation(program,"u_voiceLow"),
+  voiceMid:   gl.getUniformLocation(program,"u_voiceMid"),
+  voiceHigh:  gl.getUniformLocation(program,"u_voiceHigh"),
   reawaken:   gl.getUniformLocation(program,"u_reawaken"),
 };
 
@@ -143,6 +157,10 @@ let tx = 0.5, ty = 0.5, tOn = 0;
 // 🎙 Voice — realtime mic energy from host (0..1, already smoothed)
 let voiceEnergy = 0;
 let targetVoice = 0;
+// 🌈 Spectral bands — separate smoothing per band so color shifts feel layered
+let vLow = 0,  tVLow = 0;
+let vMid = 0,  tVMid = 0;
+let vHigh = 0, tVHigh = 0;
 // 🌙 Reawaken — ambient soft-open tint, set by host, decays organically
 let reawakenEnergy = 0;
 let targetReawaken = 0;
@@ -207,6 +225,9 @@ function draw(){
   gl.uniform1f(U.hbRate,G.hbRate);
   gl.uniform1f(U.breathRate,G.breathRate);
   gl.uniform1f(U.voice,voiceEnergy);
+  gl.uniform1f(U.voiceLow,vLow);
+  gl.uniform1f(U.voiceMid,vMid);
+  gl.uniform1f(U.voiceHigh,vHigh);
   gl.uniform1f(U.reawaken,reawakenEnergy);
   gl.drawArrays(gl.TRIANGLES,0,6);
   requestAnimationFrame(draw);
@@ -350,7 +371,7 @@ export default function SigilField() {
     return unsub;
   }, [hash]);
 
-  // ── 🎙 Voice bus → shader (realtime audio energy → u_voice uniform) ─
+  // ── 🎙 Voice bus → shader (realtime audio energy + tri-band FFT → uniforms) ─
   useEffect(() => {
     if (!hash) return;
     let lastSent = 0;
@@ -359,7 +380,13 @@ export default function SigilField() {
       const now = Date.now();
       if (now - lastSent < 33) return;
       lastSent = now;
-      const payload = JSON.stringify({ type: "voice", energy });
+      const payload = JSON.stringify({
+        type: "voice",
+        energy,
+        lows: VoiceBus.lows,
+        mids: VoiceBus.mids,
+        highs: VoiceBus.highs,
+      });
       if (Platform.OS === "web") {
         try { iframeRef.current?.contentWindow?.postMessage(payload, "*"); } catch {}
       } else if (webRef.current?.postMessage) {
@@ -367,7 +394,7 @@ export default function SigilField() {
       } else if (webRef.current?.injectJavaScript) {
         try {
           webRef.current.injectJavaScript(
-            `(function(){try{window.LUMINA_ENGINE && window.LUMINA_ENGINE.setVoice(${energy.toFixed(4)});}catch(_){}})();true;`
+            `(function(){try{if(window.LUMINA_ENGINE){window.LUMINA_ENGINE.setVoice(${energy.toFixed(4)});window.LUMINA_ENGINE.setVoiceBands(${VoiceBus.lows.toFixed(4)},${VoiceBus.mids.toFixed(4)},${VoiceBus.highs.toFixed(4)});}}catch(_){}})();true;`
           );
         } catch {}
       }

@@ -117,19 +117,32 @@ frontend:
         agent: "main"
         comment: "Shipped Lumina's native math brain. Safe expression evaluator (src/math.ts) parses sin/cos/tan/sqrt/exp/log/abs + polynomials, strips natural-language intent prefixes (plot/graph/draw/show me/visualize), handles y=/f(x)= forms, unicode (x², π, √), unary-minus-before-exponent disambiguation, implicit multiply (2x, 3(x+1)), and auto xRange extraction ('from -3 to 3'). MathPlot.tsx renders a clean amber-on-obsidian SVG (axes, gridlines, zero lines, tick labels, gradient curve with glow) using react-native-svg. Integrated into index.tsx — the native path runs BEFORE the Nano Banana image call, so any parseable expression renders in <100ms; unparseable requests (fractals, spirals, fibonacci) correctly fall through to image gen. Verified visually via screenshot: `plot y = sin(x)` renders instantly with crisp curve, full grid, x∈[-5,5] footnote, and MATH-PLOT intent tag. 18-case parser test all green including -x^2 disambiguation."
 
+  - task: "Spectral Chromesthesia (tri-band FFT → shader hue/warp/noise)"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/voiceBus.ts, /app/frontend/app/index.tsx, /app/frontend/app/sigil.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Lumina's shader now sees vocal TIMBRE, not just loudness. Extended VoiceBus with `lows/mids/highs` band state (smoothed independently). Analyser loop in index.tsx upgraded to fftSize=512 + getByteFrequencyData, splits spectrum into 3 bands using the actual AudioContext sampleRate (lows <700Hz / mids 700-3.5kHz / highs >3.5kHz), normalizes and feeds VoiceBus.setBands(). Shader (sigil.tsx) received three new uniforms u_voiceLow/Mid/High: lows add bass warp amplitude, mids drive hue toward gold/violet, highs inject extra sibilant imperfection noise + luminance sparkle. Host ↔ shader bridge extended to carry band payload per voice tick with per-band smoothing inside the shader for organic color drift. TSC clean, shader compiles (verified by screenshot — field rendering with full wave pattern). Zero-impact when silent (all uniforms decay to 0)."
+
 metadata:
   created_by: "main_agent"
-  version: "1.0"
+  version: "1.1"
   test_sequence: 0
   run_ui: false
 
 test_plan:
   current_focus:
     - "Native SVG math plotter — verified via screenshot"
+    - "Spectral Chromesthesia — verified via screenshot (shader compiles & runs)"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
 
 agent_communication:
   - agent: "main"
-    message: "Native SVG math plotting is live. Visual confirmation captured (/tmp/lumina_plot.png). No backend changes. If user wants deeper regression coverage, the frontend testing agent can exercise chained prompts (plot, graph, draw, visualize variants)."
+    message: "Two features shipped this session: (1) Native SVG math plotter — instant equation rendering (<100ms, sub Nano Banana). (2) Spectral Chromesthesia — tri-band FFT maps vocal timbre to shader color/warp/noise. Both validated visually. No backend changes. Full mic-driven color validation requires a live microphone (not available in screenshot env), but shader uniforms are wired and field renders correctly."

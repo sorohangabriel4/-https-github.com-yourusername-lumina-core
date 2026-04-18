@@ -1515,25 +1515,55 @@ export default function LuminaCore() {
       audioCtxRef.current = ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.3;
+      analyser.fftSize = 512; // more resolution for tri-band FFT
+      analyser.smoothingTimeConstant = 0.35;
       src.connect(analyser);
       audioAnalyserRef.current = analyser;
-      const buf = new Uint8Array(analyser.fftSize);
+      const timeBuf = new Uint8Array(analyser.fftSize);
+      const freqBuf = new Uint8Array(analyser.frequencyBinCount); // 256 bins
+      // Pre-compute band bin boundaries based on AudioContext sample rate.
+      // For 48kHz / 256 bins → each bin ≈ 93.75 Hz.
+      //   lows:  20  Hz –  700 Hz  → bins 1..7
+      //   mids: 700  Hz – 3500 Hz  → bins 8..37
+      //   highs:3500 Hz – 10kHz    → bins 38..107
+      const sr = ctx.sampleRate || 48000;
+      const binHz = sr / analyser.fftSize;
+      const lowLo = Math.max(1, Math.floor(40 / binHz));
+      const lowHi = Math.max(lowLo + 1, Math.floor(700 / binHz));
+      const midHi = Math.max(lowHi + 1, Math.floor(3500 / binHz));
+      const hiHi  = Math.max(midHi + 1, Math.min(freqBuf.length - 1, Math.floor(10000 / binHz)));
       const loop = () => {
         if (!audioAnalyserRef.current) return;
-        analyser.getByteTimeDomainData(buf);
+        analyser.getByteTimeDomainData(timeBuf);
         // RMS deviation from 128 (center of waveform)
         let sum = 0;
-        for (let i = 0; i < buf.length; i++) {
-          const d = (buf[i] - 128) / 128;
+        for (let i = 0; i < timeBuf.length; i++) {
+          const d = (timeBuf[i] - 128) / 128;
           sum += d * d;
         }
-        const rms = Math.sqrt(sum / buf.length);
+        const rms = Math.sqrt(sum / timeBuf.length);
         // rms for normal speech ≈ 0.05–0.15; amplify for shader
         const energy = Math.min(1, rms * 4.5);
         VoiceBus.set(energy);
         MoodCore.reportVoicePeak(energy);
+
+        // 🌈 Spectral Chromesthesia — tri-band FFT
+        analyser.getByteFrequencyData(freqBuf);
+        const avg = (lo: number, hi: number) => {
+          let s = 0, n = 0;
+          for (let i = lo; i <= hi && i < freqBuf.length; i++) { s += freqBuf[i]; n++; }
+          return n ? s / n / 255 : 0;
+        };
+        // Raw band averages, then gently amplified (speech is quiet in absolute dB)
+        const rawL = avg(lowLo, lowHi);
+        const rawM = avg(lowHi + 1, midHi);
+        const rawH = avg(midHi + 1, hiHi);
+        VoiceBus.setBands(
+          Math.min(1, rawL * 2.2),
+          Math.min(1, rawM * 2.6),
+          Math.min(1, rawH * 3.2),
+        );
+
         audioRafRef.current = requestAnimationFrame(loop);
       };
       loop();
