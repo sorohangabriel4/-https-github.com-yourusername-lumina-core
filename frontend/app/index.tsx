@@ -2453,11 +2453,9 @@ function LuminaCore() {
                 <Text style={m.role === "user" ? styles.userLabel : styles.aiLabel}>
                   {m.role === "user" ? "> YOU" : "🧠 LUMINA"}
                 </Text>
-                {m.role === "ai" && m.intent && m.intent !== "local" && (
-                  <Text style={styles.intentTag} testID={`intent-${i}`}>
-                    · {m.intent.toUpperCase()}
-                  </Text>
-                )}
+                {/* 🔇 Intent tags hidden — Lumina is unified, no "FREE/CODE/MATH"
+                    surface labels. Only the rare image/math/finance cards still
+                    signal their specialty visually via the card itself. */}
               </View>
 
               {m.role === "ai" && m.card ? (

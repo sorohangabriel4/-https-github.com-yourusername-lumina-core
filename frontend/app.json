@@ -13,7 +13,9 @@
       "bundleIdentifier": "app.lumina.core",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Speak to Lumina with your voice",
-        "NSSpeechRecognitionUsageDescription": "Transcribe your voice for Lumina"
+        "NSSpeechRecognitionUsageDescription": "Transcribe your voice for Lumina",
+        "NSFaceIDUsageDescription": "Unlock Lumina with Face ID",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -25,11 +27,14 @@
       },
       "edgeToEdgeEnabled": true,
       "softwareKeyboardLayoutMode": "pan",
+      "allowBackup": false,
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.VIBRATE",
-        "android.permission.INTERNET"
+        "android.permission.INTERNET",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "web": {
