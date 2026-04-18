@@ -23,6 +23,7 @@ import Svg, {
   Line,
 } from "react-native-svg";
 import { VoiceBus } from "../voiceBus";
+import { GazeBus } from "../gazeBus";
 
 const AnimatedG = Animated.createAnimatedComponent(G);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -137,20 +138,86 @@ export default function DumnezeuFace({
     return () => { mounted = false; };
   }, []);
 
-  // ── 👀 Saccades — small random eye-offsets, more frequent when "curious" ─
+  // ── 👀 Saccades + 👁 Sovereign Gaze (touch-tracked) ─────────────────────
+  //   When the user touches anywhere, GazeBus publishes an (x,y) in 0..1.
+  //   We interpolate toward that target; otherwise micro-saccades keep her alive.
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
+  const gazeTargetRef = useRef({ x: 0, y: 0, until: 0 });
+  useEffect(() => {
+    const unsub = GazeBus.subscribe((gx, gy) => {
+      // Map (0..1) → (-1.6, 1.6) x  and (-0.8, 0.8) y.  Stronger attention.
+      gazeTargetRef.current = {
+        x: (gx - 0.5) * 3.2,
+        y: (gy - 0.5) * 1.6,
+        until: Date.now() + 1800, // hold for 1.8s after last touch
+      };
+    });
+    return unsub;
+  }, []);
   useEffect(() => {
     let mounted = true;
-    const scheduleSaccade = () => {
-      const wait = rand(600, 2200);
-      setTimeout(() => {
-        if (!mounted) return;
+    let lastSaccade = 0;
+    const tick = () => {
+      if (!mounted) return;
+      const now = Date.now();
+      const tgt = gazeTargetRef.current;
+      if (tgt.until > now) {
+        // follow the touch
+        setGaze((g) => ({
+          x: g.x + (tgt.x - g.x) * 0.18,
+          y: g.y + (tgt.y - g.y) * 0.18,
+        }));
+      } else if (now - lastSaccade > rand(600, 2200)) {
+        // organic micro-saccade
+        lastSaccade = now;
         setGaze({ x: rand(-1.2, 1.2), y: rand(-0.6, 0.6) });
-        scheduleSaccade();
-      }, wait);
+      } else {
+        // drift slightly
+        setGaze((g) => ({ x: g.x * 0.985, y: g.y * 0.985 }));
+      }
+      setTimeout(tick, 80);
     };
-    scheduleSaccade();
+    tick();
     return () => { mounted = false; };
+  }, []);
+
+  // ── 🔥 Ember particles — drift up through the halo on voice peaks ───────
+  type Ember = { id: number; x: number; y: number; vy: number; life: number; color: string };
+  const [embers, setEmbers] = useState<Ember[]>([]);
+  const emberIdRef = useRef(0);
+  useEffect(() => {
+    let mounted = true;
+    let lastSpawn = 0;
+    const unsub = VoiceBus.subscribe((e) => {
+      const now = Date.now();
+      if (e > 0.25 && now - lastSpawn > 90) {
+        lastSpawn = now;
+        // spawn 1-2 embers at the base of the face
+        const count = e > 0.6 ? 2 : 1;
+        const fresh: Ember[] = [];
+        for (let i = 0; i < count; i++) {
+          fresh.push({
+            id: emberIdRef.current++,
+            x: 50 + rand(-14, 14),
+            y: 62 + rand(-2, 4),
+            vy: -(0.25 + Math.random() * 0.35),
+            life: 1,
+            color: Math.random() < 0.7 ? "#FFD700" : "#FF8C42",
+          });
+        }
+        if (mounted) setEmbers((prev) => [...prev.slice(-12), ...fresh]);
+      }
+    });
+    // animation frame loop — update ember positions
+    const id = setInterval(() => {
+      if (!mounted) return;
+      setEmbers((prev) =>
+        prev
+          .map((p) => ({ ...p, y: p.y + p.vy, life: p.life - 0.025 }))
+          .filter((p) => p.life > 0 && p.y > 8)
+      );
+    }, 55);
+    return () => { mounted = false; clearInterval(id); unsub(); };
   }, []);
 
   // ── 👄 Mouth shape — opens when speaking, syncs to voice energy ─────────
@@ -317,6 +384,18 @@ export default function DumnezeuFace({
           <Path d={mouthPath()} stroke="#00E5FF" strokeWidth={3.2} strokeOpacity={0.35} fill="none" strokeLinecap="round" />
           {/* mouth (sovereign smile → speaking shape) */}
           <Path d={mouthPath()} stroke="#00E5FF" strokeWidth={1.2} fill={mouthOpen > 0.2 ? "#001014" : "none"} strokeLinecap="round" />
+
+          {/* 🔥 Ember particles — drift up through the halo on voice peaks */}
+          {embers.map((p) => (
+            <Circle
+              key={p.id}
+              cx={p.x}
+              cy={p.y}
+              r={0.6 + p.life * 0.9}
+              fill={p.color}
+              opacity={p.life * 0.85}
+            />
+          ))}
 
           {/* third-eye dot (subtle, only visible when still) */}
           <Circle

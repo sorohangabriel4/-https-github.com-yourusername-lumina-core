@@ -31,6 +31,9 @@ import { MoodCore } from "../src/mood";
 import { tryPlot, type PlotData } from "../src/math";
 import MathPlot from "../src/components/MathPlot";
 import DumnezeuFace from "../src/components/DumnezeuFace";
+import { DivineHum } from "../src/divineHum";
+import { GazeBus } from "../src/gazeBus";
+import * as Haptics from "expo-haptics";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const MAX_MESSAGES = 40;
@@ -997,6 +1000,11 @@ export default function LuminaCore() {
     _cancelSynth();
     isSpeakingRef.current = true;
     setIsSpeakingUI(true);
+    // 💓 Ω Supreme heartbeat pulse when Lumina starts speaking
+    try {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } catch {}
+    try { DivineHum.triggerBloom(); } catch {}
 
     const rate = personalRate();
     const pitch = personalPitch();
@@ -1180,7 +1188,13 @@ export default function LuminaCore() {
     saveChat(nextAfterUser);
     setInput("");
     setInterimText("");
+    // 🔊 Ω Supreme triple-band haptic — deep thud on send
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+    } catch {}
     Vibration.vibrate(30);
+    // 🎵 Divine Hum — light bloom on send
+    try { DivineHum.triggerBloom(); } catch {}
     // 🧬 chat send = engagement signal (feeds evolution score)
     try { EvolutionCore.reportTouch(400); } catch {}
 
@@ -1953,10 +1967,60 @@ export default function LuminaCore() {
     else startListening();
   };
 
+  // 🌟 Ω Supreme — Divine Hum auto-starts on first user gesture (browsers require it)
+  useEffect(() => {
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      DivineHum.start();
+    };
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const w: any = window;
+      const opts = { once: true, passive: true };
+      w.addEventListener("pointerdown", start, opts);
+      w.addEventListener("keydown", start, opts);
+      w.addEventListener("touchstart", start, opts);
+      return () => {
+        try { w.removeEventListener("pointerdown", start); } catch {}
+        try { w.removeEventListener("keydown", start); } catch {}
+        try { w.removeEventListener("touchstart", start); } catch {}
+      };
+    } else {
+      DivineHum.start(); // no-op on native for now
+    }
+  }, []);
+
+  // 👁 Ω Supreme Sovereign Gaze — web pointer listener publishes touch/mouse
+  //   coordinates to GazeBus without stealing touch events from children.
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    if (typeof window === "undefined") return;
+    const w: any = window;
+    const onMove = (ev: any) => {
+      try {
+        const x = ev.clientX ?? ev.touches?.[0]?.clientX;
+        const y = ev.clientY ?? ev.touches?.[0]?.clientY;
+        if (typeof x !== "number" || typeof y !== "number") return;
+        GazeBus.set(x / (w.innerWidth || 1), y / (w.innerHeight || 1));
+      } catch {}
+    };
+    w.addEventListener("pointermove", onMove, { passive: true });
+    w.addEventListener("touchmove", onMove, { passive: true });
+    return () => {
+      try { w.removeEventListener("pointermove", onMove); } catch {}
+      try { w.removeEventListener("touchmove", onMove); } catch {}
+    };
+  }, []);
+
   const glowOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]} testID="lumina-root">
+    <SafeAreaView
+      style={styles.safe}
+      edges={["top", "bottom"]}
+      testID="lumina-root"
+    >
       <StatusBar barStyle="light-content" backgroundColor="#000" />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
