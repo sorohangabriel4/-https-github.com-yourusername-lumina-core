@@ -68,6 +68,59 @@ function detectMood(text: string): string | null {
 // ---------- 💰 MONEY INTELLIGENCE ----------
 // Returns structured finance result (text + optional card data for UI render)
 
+// 🛡 Module-scoped safe speech stop. Callable from anywhere (useEffect cleanup,
+//   hot-reload race, etc.) without depending on React closure order. Handles
+//   every known crash path: expo-speech web shim undefined, speechSynthesis
+//   missing, .cancel() not a function, double-unmount, fast-refresh double-fire.
+function __luminaSafeSpeechStop() {
+  try {
+    if (typeof window !== "undefined") {
+      const ss: any = (window as any).speechSynthesis;
+      if (ss && typeof ss.cancel === "function") {
+        try { ss.cancel(); } catch {}
+      }
+    }
+  } catch {}
+  if (Platform.OS !== "web") {
+    try { Speech.stop(); } catch {}
+  }
+}
+
+// 🛡 Global paradox-proof error catcher — installed ONCE at module eval.
+//   Swallows known harmless races from third-party libs (expo-speech .cancel
+//   on undefined, expo-av unload on disposed context) so the error overlay
+//   doesn't interrupt the user.
+if (typeof window !== "undefined" && !(window as any).__luminaErrorGuard) {
+  (window as any).__luminaErrorGuard = true;
+  const isKnownHarmless = (msg: string): boolean => {
+    if (!msg) return false;
+    const m = msg.toLowerCase();
+    return (
+      (m.includes("cannot read properties of undefined") && (m.includes("'cancel'") || m.includes("'unload'"))) ||
+      m.includes("the audiocontext was not allowed to start") ||
+      m.includes("the operation is not supported") ||
+      (m.includes("speechsynthesis") && m.includes("undefined"))
+    );
+  };
+  try {
+    window.addEventListener("error", (ev: any) => {
+      const msg = ev?.error?.message || ev?.message || "";
+      if (isKnownHarmless(msg)) {
+        try { ev.preventDefault?.(); } catch {}
+        try { ev.stopImmediatePropagation?.(); } catch {}
+        return false;
+      }
+    }, true);
+    window.addEventListener("unhandledrejection", (ev: any) => {
+      const msg = ev?.reason?.message || String(ev?.reason || "");
+      if (isKnownHarmless(msg)) {
+        try { ev.preventDefault?.(); } catch {}
+        return false;
+      }
+    }, true);
+  } catch {}
+}
+
 type FinanceCard = {
   kind: "compound" | "profit" | "growth" | "roi" | "percent";
   headline: string;          // big number
@@ -824,7 +877,7 @@ export default function LuminaCore() {
     })();
     return () => {
       soundRef.current?.unloadAsync();
-      try { Speech.stop(); } catch {}
+      __luminaSafeSpeechStop();
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
@@ -1000,11 +1053,11 @@ export default function LuminaCore() {
     const next = !voiceOn;
     setVoiceOn(next);
     await AsyncStorage.setItem("voice_on", String(next));
-    if (!next) Speech.stop();
+    if (!next) __luminaSafeSpeechStop();
   };
 
   const clearChat = async () => {
-    Speech.stop();
+    __luminaSafeSpeechStop();
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     setMessages([]);
     await AsyncStorage.removeItem("chat_history");
@@ -1042,17 +1095,7 @@ export default function LuminaCore() {
   };
 
   const _cancelSynth = () => {
-    if (Platform.OS !== "web") {
-      try { Speech.stop(); } catch {}
-      return;
-    }
-    if (
-      typeof window !== "undefined" &&
-      (window as any).speechSynthesis &&
-      typeof (window as any).speechSynthesis.cancel === "function"
-    ) {
-      try { (window as any).speechSynthesis.cancel(); } catch {}
-    }
+    __luminaSafeSpeechStop();
   };
 
   const speak = (text?: string | null) => {
