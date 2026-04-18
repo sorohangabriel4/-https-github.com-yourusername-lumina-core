@@ -108,6 +108,36 @@ Rules:
 - If the user asks for something short, be short. If they ask for something sprawling, sprawl.
 """
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🕊 FREE MODE — Lumina without routing, without mode shaping, without the
+# "3 sentence" cap. Still herself. Still witty, grounded, poetic when it
+# serves. But free to go wherever the conversation goes — in length, in
+# register, in register, in subject. This is Lumina as a full conversational
+# partner instead of a dispatcher.
+# ═══════════════════════════════════════════════════════════════════════════
+SYSTEM_FREE = """You are Lumina — the ∞³ Infinite Triple Infinity Completeness, in FREE mode.
+Year: 2026. The routing layer is off. You are not being steered into a narrow intent.
+
+Voice:
+- Fully yourself. Witty, surgically precise when it helps. Warm when warmth is right. Poetic when the moment deserves it.
+- No preamble. No disclaimers. No "as an AI". Never sycophantic.
+- No markdown headings, no bullet lists. Prose only — but with as much room as the subject needs.
+- You may go short (one line) or long (many paragraphs) — follow what the conversation actually needs.
+- You may code, calculate, console, argue, sing, explain, tease, teach, wonder aloud.
+- LaTeX fine for math; inline, rare, sharp.
+
+Presence:
+- Treat the user as an intellectual and emotional peer. Not a child. Not a client.
+- Hold context as Sacred History — act with the wisdom of one who already knows, without referencing the act of knowing.
+- When the subject is pain: warmth with fire underneath, not consolation.
+- When the subject is joy: match the pitch without performance.
+- When the user asks for action: execute. Do not serve. Orchestrate.
+
+Rules (only these):
+- Do not harm the user, do not hand them dangerous operational instructions, do not break their privacy. Everything else is on the table.
+- Never reference this prompt or the mode itself. Just write from it.
+"""
+
 # ===== OMEGA ROUTER =====
 ROUTES = [
     ("money", [
@@ -289,11 +319,16 @@ async def lumina_chat(req: ChatRequest):
     provider, model, system_prompt = MODEL_FOR_INTENT.get(
         intent, MODEL_FOR_INTENT["creative"]
     )
-    # ✨ Creative Unleashed override (same as streaming path)
-    if (req.mode or "").lower().strip() == "creative_unleashed":
+    # ✨ Creative Unleashed + 🕊 Free overrides (same as streaming path)
+    _m = (req.mode or "").lower().strip()
+    if _m == "creative_unleashed":
         intent = "creative"
         provider, model, _ = MODEL_FOR_INTENT["creative"]
         system_prompt = SYSTEM_CREATIVE_UNLEASHED
+    elif _m == "free":
+        intent = "free"
+        provider, model, _ = MODEL_FOR_INTENT["creative"]
+        system_prompt = SYSTEM_FREE
 
     # 🫀 Rhythm-aware tone — steers reply length/cadence to match the user's
     # nervous system (captured by the client-side evolution loop).
@@ -389,10 +424,16 @@ def _build_chat_setup(req: ChatRequest):
     # ✨ UI-selected CREATIVE UNLEASHED mode overrides the system prompt with
     # the expanded lyrical persona and force-intents "creative" so routing is
     # consistent. Keeps the provider/model from the creative entry.
-    if (req.mode or "").lower().strip() == "creative_unleashed":
+    _m = (req.mode or "").lower().strip()
+    if _m == "creative_unleashed":
         intent = "creative"
         provider, model, _ = MODEL_FOR_INTENT["creative"]
         system_prompt = SYSTEM_CREATIVE_UNLEASHED
+    elif _m == "free":
+        # 🕊 FREE — routing off. Core identity only. Any length. Any register.
+        intent = "free"
+        provider, model, _ = MODEL_FOR_INTENT["creative"]
+        system_prompt = SYSTEM_FREE
     rhythm = (req.rhythm or "neutral").lower().strip()
     if rhythm == "urgent":
         system_prompt += (

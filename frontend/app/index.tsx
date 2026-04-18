@@ -601,17 +601,18 @@ export default function LuminaCore() {
     return () => { unsub(); };
   }, []);
 
-  // 🎛 Lumina Mode — three operating modes the user can switch between.
+  // 🎛 Lumina Mode — four operating modes the user can switch between.
   //   sovereign → full AI companion (default), regex router decides brain
   //   images   → every prompt goes straight to Gemini Nano Banana
   //   creative → unleashed lyrical prose (long form allowed)
-  type LuminaMode = "sovereign" | "images" | "creative";
+  //   free     → no routing, no intent shaping, no length cap — just Lumina
+  type LuminaMode = "sovereign" | "images" | "creative" | "free";
   const [mode, setMode] = useState<LuminaMode>("sovereign");
   useEffect(() => {
     (async () => {
       try {
         const v = await AsyncStorage.getItem("lumina_mode");
-        if (v === "sovereign" || v === "images" || v === "creative") {
+        if (v === "sovereign" || v === "images" || v === "creative" || v === "free") {
           setMode(v);
         }
       } catch {}
@@ -1310,7 +1311,9 @@ export default function LuminaCore() {
           // 🌙 soft_open — carryover from last stressed session. LLM opens gently.
           soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
           // 🎛 UI-selected mode → backend picks system prompt
-          mode: mode === "creative" ? "creative_unleashed" : "sovereign",
+          mode: mode === "creative" ? "creative_unleashed"
+              : mode === "free"     ? "free"
+              : "sovereign",
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1350,7 +1353,9 @@ export default function LuminaCore() {
           rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
           soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
           // 🎛 UI-selected mode → backend picks system prompt
-          mode: mode === "creative" ? "creative_unleashed" : "sovereign",
+          mode: mode === "creative" ? "creative_unleashed"
+              : mode === "free"     ? "free"
+              : "sovereign",
         }),
       });
       if (!res.ok || !res.body) throw new Error("stream unavailable");
@@ -2401,6 +2406,16 @@ export default function LuminaCore() {
               ✨  Creative
             </Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => switchMode("free")}
+            style={[styles.modePill, mode === "free" && styles.modePillActive]}
+            testID="mode-free"
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.modePillText, mode === "free" && styles.modePillTextActive]}>
+              🕊  Free
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* CHAT */}
@@ -2564,7 +2579,9 @@ export default function LuminaCore() {
                   ? "describe an image..."
                   : mode === "creative"
                     ? "unleash the pen..."
-                    : "speak..."
+                    : mode === "free"
+                      ? "say anything..."
+                      : "speak..."
             }
             placeholderTextColor="#006666"
             onSubmitEditing={() => send()}
@@ -2792,19 +2809,19 @@ const styles = StyleSheet.create({
   // 🎛 Mode selector — three pills under the header divider
   modeBar: {
     flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 12,
+    gap: 6,
+    paddingHorizontal: 10,
     paddingTop: 10,
     paddingBottom: 6,
     justifyContent: "center",
   },
   modePill: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 34,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: "rgba(0, 229, 255, 0.18)",
@@ -2820,8 +2837,8 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   modePillText: {
-    fontSize: 12,
-    letterSpacing: 1.2,
+    fontSize: 11,
+    letterSpacing: 0.8,
     color: "rgba(0, 229, 255, 0.55)",
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
