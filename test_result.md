@@ -175,9 +175,21 @@ backend:
         agent: "main"
         comment: "Added adaptive pacing in event_stream(): measures gap between litellm deltas, inserts sleep to target ~30 tok/s perceived (12-60ms between chunks, scaled by chunk char length). Verified end-to-end via direct localhost curl: 'Count to ten.' → 29 chunks spread over 370ms with consistent ~13ms gaps (natural typing cadence). First token at 731ms. Stream ends at 1109ms. Model confirmed openai/gpt-5.1 in meta frame. Also verified end-to-end in browser: 'Say hello' → Lumina replied 'I am here.' — sovereign system prompt working. All 5 intents (creative/code/math/money/fast) now route to openai/gpt-5.1. LlmChat fallback retained for any stream failures."
 
+  - task: "Sovereign Presence layer (cloud ↔ offline hand-off)"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/presenceBus.ts, /app/frontend/src/localBrain.ts, /app/frontend/app/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Sovereign hybrid brain live. (1) PresenceBus polls expo-network every 5s, publishes cloud|sovereign|thinking. (2) localBrain.ts: sovereignFallback() curated in-character lines pool + lightweight intent triage (gratitude/question/greeting) so Lumina is NEVER silent offline. Includes formatOfflinePrompt() in Phi-3 ChatML format and full llama.rn activation guide (yarn add llama.rn → npx expo prebuild → eas build --profile development → .gguf download) as a big comment block — ready for user to ship a dev build when they want real on-device inference. (3) send() offline path: catches streaming errors, calls localCompletion(), falls back further to moneyBrain/generateLocal if still empty, forces PresenceBus to 'sovereign'. (4) Visual: face iris color + mood = gold/warm when sovereign, cyan/calm when cloud. Empty-state labels swap. Verified end-to-end via Playwright offline mode: 'Are you still with me?' → 'Signal received.' (no apology, in-character). Cloud mode → irises go cyan; Sovereign mode → irises go gold."
+
 metadata:
   created_by: "main_agent"
-  version: "1.5"
+  version: "1.6"
   test_sequence: 1
   run_ui: false
 

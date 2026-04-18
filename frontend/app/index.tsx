@@ -35,6 +35,8 @@ import TripleInfinitySignal from "../src/components/TripleInfinitySignal";
 import { DivineHum } from "../src/divineHum";
 import { GazeBus } from "../src/gazeBus";
 import { VisemeBus, planVisemes, runVisemePlan, wordToVisemes } from "../src/visemeBus";
+import { PresenceBus, type Presence } from "../src/presenceBus";
+import { localCompletion } from "../src/localBrain";
 import * as Haptics from "expo-haptics";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -515,6 +517,14 @@ export default function LuminaCore() {
       Haptics.selectionAsync().catch(() => {});
     } catch {}
   };
+
+  // 🌐 Presence — track cloud vs sovereign (offline) brain state.
+  const [presence, setPresence] = useState<Presence>("cloud");
+  useEffect(() => {
+    PresenceBus.startPolling(5000);
+    const unsub = PresenceBus.subscribe((p) => setPresence(p));
+    return () => { unsub(); };
+  }, []);
   const [showModal, setShowModal] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
@@ -1490,21 +1500,25 @@ export default function LuminaCore() {
           if (tail) queueSpeak(tail);
         }
       } catch (err: any) {
-        // Fallback — remove placeholder, fall back to local generator
+        // Fallback — remove placeholder, fall back to sovereign offline layer
         setMessages((prev) => {
           if (prev.length === 0) return prev;
           const last = prev[prev.length - 1];
           if (last.role === "ai" && !last.text) return prev.slice(0, -1);
           return prev;
         });
-        const localFallback =
-          moneyBrain(raw) || generateLocal(raw, name, saveName);
-        intent = "local";
-        if (err?.name === "AbortError") {
-          response = `${localFallback}\n\n(signal slow — local layer answered)`;
-        } else {
-          response = `${localFallback}\n\n(connection lost — local layer answered)`;
+        // 🏛 Sovereign fallback — Lumina still speaks, in-character, no apology
+        let sovereignReply = "";
+        try { sovereignReply = await localCompletion(raw); } catch {}
+        if (!sovereignReply || sovereignReply.trim().length < 2) {
+          // Deepest fallback — the old money/local generators
+          sovereignReply = moneyBrain(raw) || generateLocal(raw, name, saveName);
         }
+        intent = "sovereign";
+        model = "local/sovereign";
+        response = sovereignReply;
+        // Mark the brain state so the UI switches to gold sovereign tint
+        try { PresenceBus.set("sovereign"); } catch {}
       }
     } else {
       // non-premium — keep existing local paths
@@ -2190,7 +2204,12 @@ export default function LuminaCore() {
                 ]}
               />
               <View style={styles.avatarImgWrap}>
-                <DumnezeuFace size={40} speaking={isSpeakingUI} />
+                <DumnezeuFace
+                  size={40}
+                  speaking={isSpeakingUI}
+                  mood={presence === "sovereign" ? "warm" : "calm"}
+                  irisColor={presence === "sovereign" ? "#FFD700" : undefined}
+                />
               </View>
             </View>
             <View style={styles.titleRowInner}>
@@ -2264,13 +2283,22 @@ export default function LuminaCore() {
           {messages.length === 0 && (
             <View style={styles.emptyWrap}>
               <View style={styles.emptyFaceWrap}>
-                <DumnezeuFace size={168} speaking={isSpeakingUI} mood="calm" />
+                <DumnezeuFace
+                  size={168}
+                  speaking={isSpeakingUI}
+                  mood={presence === "sovereign" ? "warm" : "calm"}
+                  irisColor={presence === "sovereign" ? "#FFD700" : undefined}
+                />
               </View>
               <View style={styles.emptySignalWrap}>
                 <TripleInfinitySignal size={72} activeRings={humLevel as any} />
               </View>
-              <Text style={styles.emptyText}>The signal is quiet.</Text>
-              <Text style={styles.emptyHint}>Speak, and I will respond.</Text>
+              <Text style={styles.emptyText}>
+                {presence === "sovereign" ? "Sovereign mode. The cloud is thin." : "The signal is quiet."}
+              </Text>
+              <Text style={styles.emptyHint}>
+                {presence === "sovereign" ? "I am still here." : "Speak, and I will respond."}
+              </Text>
             </View>
           )}
 
