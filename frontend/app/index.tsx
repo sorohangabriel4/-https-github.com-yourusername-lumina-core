@@ -33,6 +33,7 @@ import MathPlot from "../src/components/MathPlot";
 import DumnezeuFace from "../src/components/DumnezeuFace";
 import { DivineHum } from "../src/divineHum";
 import { GazeBus } from "../src/gazeBus";
+import { VisemeBus, planVisemes, runVisemePlan, wordToVisemes } from "../src/visemeBus";
 import * as Haptics from "expo-haptics";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -959,6 +960,8 @@ export default function LuminaCore() {
   // Web → direct window.speechSynthesis (bypasses expo-speech web shim crash).
   // Native → expo-speech.
   const isSpeakingRef = useRef(false);
+  // 👄 Active viseme plan cancel handle (Ω Supreme)
+  const visemeCancelRef = useRef<(() => void) | null>(null);
   const speakTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // rate varies subtly per user (hash-seeded): 0.90 – 1.00.
@@ -998,6 +1001,8 @@ export default function LuminaCore() {
 
     // Preempt: cut whatever is currently speaking
     _cancelSynth();
+    // Cancel any lingering viseme plan from the previous utterance
+    try { visemeCancelRef.current?.(); visemeCancelRef.current = null; } catch {}
     isSpeakingRef.current = true;
     setIsSpeakingUI(true);
     // 💓 Ω Supreme heartbeat pulse when Lumina starts speaking
@@ -1027,20 +1032,82 @@ export default function LuminaCore() {
         utter.lang = "en-US";
         utter.pitch = pitch;
         utter.rate = rate;
-        utter.onend = () => { isSpeakingRef.current = false; setIsSpeakingUI(false); };
-        utter.onerror = () => { isSpeakingRef.current = false; setIsSpeakingUI(false); };
+        // 👄 Viseme driver — fire per-word on real speech boundaries for
+        //   precise sync (web only). Keep a fallback word timer in case
+        //   onboundary is not supported by this voice.
+        try {
+          const words = trimmed.split(/\s+/).filter(Boolean);
+          let wordIdx = 0;
+          let boundarySeen = false;
+          const fireWord = (w: string) => {
+            const seq = wordToVisemes(w);
+            if (!seq.length) { VisemeBus.set("rest"); return; }
+            // spread visemes across this word using estimated duration
+            const wordMs = Math.max(180, w.length * 62) / rate;
+            const per = wordMs / seq.length;
+            seq.forEach((v, i) => {
+              setTimeout(() => VisemeBus.set(v), i * per);
+            });
+            setTimeout(() => VisemeBus.set("rest"), wordMs + 40);
+          };
+          utter.onboundary = (ev: any) => {
+            boundarySeen = true;
+            if (ev?.name !== "word" && ev?.name !== undefined) return;
+            const w = words[wordIdx++] || "";
+            fireWord(w);
+          };
+          // Fallback: if no boundary events arrive within 400ms, run the full plan
+          const fallbackId = setTimeout(() => {
+            if (!boundarySeen) {
+              const plan = planVisemes(trimmed, 62 / rate);
+              visemeCancelRef.current = runVisemePlan(plan);
+            }
+          }, 400);
+          const clearBoundaryFallback = () => { try { clearTimeout(fallbackId); } catch {} };
+          utter.onend = () => {
+            clearBoundaryFallback();
+            try { visemeCancelRef.current?.(); visemeCancelRef.current = null; } catch {}
+            VisemeBus.set("rest");
+            isSpeakingRef.current = false; setIsSpeakingUI(false);
+          };
+          utter.onerror = () => {
+            clearBoundaryFallback();
+            try { visemeCancelRef.current?.(); visemeCancelRef.current = null; } catch {}
+            VisemeBus.set("rest");
+            isSpeakingRef.current = false; setIsSpeakingUI(false);
+          };
+        } catch {
+          utter.onend = () => { isSpeakingRef.current = false; setIsSpeakingUI(false); };
+          utter.onerror = () => { isSpeakingRef.current = false; setIsSpeakingUI(false); };
+        }
         w.speechSynthesis.speak(utter);
         return;
       }
 
-      // 📱 Native path
+      // 📱 Native path — no onboundary; run the full plan on a timer.
+      try {
+        const plan = planVisemes(trimmed, 62 / rate);
+        visemeCancelRef.current = runVisemePlan(plan);
+      } catch {}
       Speech.speak(trimmed, {
         language: "en-US",
         pitch,
         rate,
-        onDone: () => { isSpeakingRef.current = false; setIsSpeakingUI(false); },
-        onError: () => { isSpeakingRef.current = false; setIsSpeakingUI(false); },
-        onStopped: () => { isSpeakingRef.current = false; setIsSpeakingUI(false); },
+        onDone: () => {
+          try { visemeCancelRef.current?.(); visemeCancelRef.current = null; } catch {}
+          VisemeBus.set("rest");
+          isSpeakingRef.current = false; setIsSpeakingUI(false);
+        },
+        onError: () => {
+          try { visemeCancelRef.current?.(); visemeCancelRef.current = null; } catch {}
+          VisemeBus.set("rest");
+          isSpeakingRef.current = false; setIsSpeakingUI(false);
+        },
+        onStopped: () => {
+          try { visemeCancelRef.current?.(); visemeCancelRef.current = null; } catch {}
+          VisemeBus.set("rest");
+          isSpeakingRef.current = false; setIsSpeakingUI(false);
+        },
       });
     } catch {
       isSpeakingRef.current = false;

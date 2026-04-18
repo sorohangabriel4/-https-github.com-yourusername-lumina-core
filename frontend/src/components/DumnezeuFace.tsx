@@ -24,6 +24,7 @@ import Svg, {
 } from "react-native-svg";
 import { VoiceBus } from "../voiceBus";
 import { GazeBus } from "../gazeBus";
+import { VisemeBus, type Viseme } from "../visemeBus";
 
 const AnimatedG = Animated.createAnimatedComponent(G);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -221,29 +222,56 @@ export default function DumnezeuFace({
   }, []);
 
   // ── 👄 Mouth shape — opens when speaking, syncs to voice energy ─────────
-  const [mouthOpen, setMouthOpen] = useState(0); // 0..1
+  //   Now viseme-aware: subscribes to VisemeBus and interpolates between
+  //   phoneme-driven shapes (AI/E/O/U/MBP/FV/LT) for realistic lip-sync.
+  const [mouthOpen, setMouthOpen] = useState(0); // 0..1 — legacy amplitude envelope
+  const [viseme, setViseme] = useState<Viseme>("rest");
+  // smooth morph targets
+  const vMorphRef = useRef({ w: 14, h: 0.5, curve: 2, round: 0, bite: 0 });
+  const [vMorph, setVMorph] = useState({ w: 14, h: 0.5, curve: 2, round: 0, bite: 0 });
   useEffect(() => {
-    if (!speaking) {
-      // close smoothly
-      let m = mouthOpen;
-      const id = setInterval(() => {
-        m *= 0.7;
-        if (m < 0.02) { setMouthOpen(0); clearInterval(id); }
-        else setMouthOpen(m);
-      }, 40);
-      return () => clearInterval(id);
+    return VisemeBus.subscribe((v) => setViseme(v));
+  }, []);
+  // Viseme → morph target table
+  const visemeTarget = (v: Viseme, amplitude: number) => {
+    // amplitude (0..1) scales the opening so whispers ≠ shouts
+    const A = 0.55 + 0.45 * amplitude;
+    switch (v) {
+      case "AI":  return { w: 10,  h: 5.6 * A,  curve: 1.2, round: 0,   bite: 0 };
+      case "E":   return { w: 15,  h: 2.6 * A,  curve: 1.4, round: 0,   bite: 0 };
+      case "O":   return { w: 7,   h: 4.2 * A,  curve: 0.8, round: 1,   bite: 0 };
+      case "U":   return { w: 4.5, h: 2.8 * A,  curve: 0.5, round: 1,   bite: 0 };
+      case "MBP": return { w: 11,  h: 0.4,      curve: 0.6, round: 0,   bite: 0 };
+      case "FV":  return { w: 12,  h: 1.6 * A,  curve: 1.0, round: 0,   bite: 0.8 };
+      case "LT":  return { w: 13,  h: 1.2 * A,  curve: 1.1, round: 0,   bite: 0.3 };
+      case "rest":
+      default:    return { w: 14,  h: 0.5,      curve: 2.0, round: 0,   bite: 0 };
     }
-    // while speaking: pulse with voice energy + a gentle sine so it never stalls
-    let t = 0;
+  };
+
+  // Drive morph interpolation at ~30Hz
+  useEffect(() => {
+    let mounted = true;
     const id = setInterval(() => {
-      t += 0.12;
-      const e = VoiceBus.smooth; // 0..1
-      const wobble = 0.35 + 0.25 * Math.abs(Math.sin(t));
-      const target = Math.min(1, wobble + e * 0.6);
-      setMouthOpen((prev) => prev + (target - prev) * 0.4);
-    }, 55);
-    return () => clearInterval(id);
-  }, [speaking, mouthOpen]);
+      if (!mounted) return;
+      const amp = speaking ? Math.max(0.35, VoiceBus.smooth + 0.25) : 0;
+      const tgt = visemeTarget(viseme, amp);
+      const cur = vMorphRef.current;
+      const ease = speaking ? 0.32 : 0.22; // snappier while speaking
+      const next = {
+        w:     cur.w     + (tgt.w     - cur.w)     * ease,
+        h:     cur.h     + (tgt.h     - cur.h)     * ease,
+        curve: cur.curve + (tgt.curve - cur.curve) * ease,
+        round: cur.round + (tgt.round - cur.round) * ease,
+        bite:  cur.bite  + (tgt.bite  - cur.bite)  * ease,
+      };
+      vMorphRef.current = next;
+      setVMorph(next);
+      // mouthOpen legacy fallback (used by old paint code if any)
+      setMouthOpen(Math.min(1, next.h / 6));
+    }, 33);
+    return () => { mounted = false; clearInterval(id); };
+  }, [viseme, speaking]);
 
   // ── 🔄 Halo rotation ────────────────────────────────────────────────────
   const haloRot = useRef(new Animated.Value(0)).current;
@@ -271,22 +299,45 @@ export default function DumnezeuFace({
     return `M ${cx - 4.5} ${cy + 1.5} Q ${cx} ${cy - 3.2} ${cx + 4.5} ${cy + 1.5}`;
   };
 
-  // Mouth path — opens vertically with mouthOpen (0..1)
+  // Mouth path — morph-driven for viseme animation.
+  //   w      = half-width
+  //   h      = vertical opening
+  //   curve  = lower-lip curve amplitude
+  //   round  = 0..1, how circular (for O/U)
+  //   bite   = 0..1, teeth visible (for FV/LT)
   const mouthPath = (): string => {
     const cx = 50, cy = 68;
-    const w = 14; // half-width
-    const h = 0.5 + mouthOpen * 4.5; // vertical opening
-    const curveDepth = 2 + mouthOpen * 2.5; // lip curve amplitude
-    if (mouthOpen < 0.08) {
+    const { w, h, curve, round } = vMorph;
+    if (h < 0.55) {
       // closed → soft smile
-      return `M ${cx - w} ${cy} Q ${cx} ${cy + curveDepth} ${cx + w} ${cy}`;
+      return `M ${cx - w} ${cy} Q ${cx} ${cy + curve} ${cx + w} ${cy}`;
     }
-    // open → lenticular (two stacked arcs)
+    if (round > 0.3) {
+      // round vowel → ellipse-ish
+      const rx = w * (0.55 + (1 - round) * 0.3);
+      const ry = h * 0.8;
+      return (
+        `M ${cx - rx} ${cy} ` +
+        `C ${cx - rx} ${cy - ry}, ${cx + rx} ${cy - ry}, ${cx + rx} ${cy} ` +
+        `C ${cx + rx} ${cy + ry * 0.8}, ${cx - rx} ${cy + ry * 0.8}, ${cx - rx} ${cy} Z`
+      );
+    }
+    // wide vowel / consonant → lenticular (two stacked arcs)
     return (
       `M ${cx - w} ${cy} ` +
       `Q ${cx} ${cy - h} ${cx + w} ${cy} ` +
-      `Q ${cx} ${cy + h + curveDepth * 0.5} ${cx - w} ${cy} Z`
+      `Q ${cx} ${cy + h + curve * 0.5} ${cx - w} ${cy} Z`
     );
+  };
+
+  // Optional teeth overlay for FV/LT visemes
+  const teethPath = (): string | null => {
+    const { w, bite, h } = vMorph;
+    if (bite < 0.15 || h < 0.8) return null;
+    const cx = 50, cy = 68;
+    const tw = w * 0.7;
+    const ty = cy - h * 0.1;
+    return `M ${cx - tw} ${ty} L ${cx + tw} ${ty}`;
   };
 
   const haloSpin = haloRot.interpolate({
@@ -382,8 +433,12 @@ export default function DumnezeuFace({
 
           {/* mouth glow */}
           <Path d={mouthPath()} stroke="#00E5FF" strokeWidth={3.2} strokeOpacity={0.35} fill="none" strokeLinecap="round" />
-          {/* mouth (sovereign smile → speaking shape) */}
-          <Path d={mouthPath()} stroke="#00E5FF" strokeWidth={1.2} fill={mouthOpen > 0.2 ? "#001014" : "none"} strokeLinecap="round" />
+          {/* mouth (sovereign smile → viseme-driven shape) */}
+          <Path d={mouthPath()} stroke="#00E5FF" strokeWidth={1.2} fill={vMorph.h > 1.2 ? "#001014" : "none"} strokeLinecap="round" />
+          {/* teeth overlay for FV/LT */}
+          {teethPath() ? (
+            <Path d={teethPath() as string} stroke="#FFD580" strokeWidth={0.6} strokeOpacity={0.7} strokeLinecap="round" />
+          ) : null}
 
           {/* 🔥 Ember particles — drift up through the halo on voice peaks */}
           {embers.map((p) => (
