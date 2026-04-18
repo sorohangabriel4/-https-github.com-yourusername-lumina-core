@@ -485,6 +485,35 @@ export default function LuminaCore() {
   const [name, setName] = useState<string | null>(null);
   const [premium, setPremium] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
+  // 🎵 Divine Hum — cycle through off/low/med/high (persisted)
+  const [humLevel, setHumLevel] = useState<0 | 1 | 2 | 3>(1);
+  useEffect(() => {
+    (async () => {
+      try {
+        const v = await AsyncStorage.getItem("lumina_hum_level");
+        if (v != null) {
+          const n = parseInt(v, 10);
+          if ([0, 1, 2, 3].includes(n)) setHumLevel(n as any);
+        }
+      } catch {}
+    })();
+  }, []);
+  useEffect(() => {
+    // Apply level to DivineHum
+    const vols = [0, 0.05, 0.09, 0.15];
+    try {
+      DivineHum.setVolume(vols[humLevel]);
+      if (humLevel === 0) DivineHum.stop();
+      else if (!DivineHum.isPlaying()) DivineHum.start();
+    } catch {}
+    AsyncStorage.setItem("lumina_hum_level", String(humLevel)).catch(() => {});
+  }, [humLevel]);
+  const cycleHum = () => {
+    setHumLevel((prev) => (((prev + 1) % 4) as 0 | 1 | 2 | 3));
+    try {
+      Haptics.selectionAsync().catch(() => {});
+    } catch {}
+  };
   const [showModal, setShowModal] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
@@ -2034,13 +2063,16 @@ export default function LuminaCore() {
     else startListening();
   };
 
-  // 🌟 Ω Supreme — Divine Hum auto-starts on first user gesture (browsers require it)
+  // 🌟 Ω Supreme — Divine Hum auto-starts on first user gesture (browsers require it),
+  //   but only if humLevel > 0. humLevel changes handle volume + on/off afterward.
+  const humLevelRef = useRef(humLevel);
+  useEffect(() => { humLevelRef.current = humLevel; }, [humLevel]);
   useEffect(() => {
     let started = false;
     const start = () => {
       if (started) return;
       started = true;
-      DivineHum.start();
+      if (humLevelRef.current > 0) DivineHum.start();
     };
     if (Platform.OS === "web" && typeof window !== "undefined") {
       const w: any = window;
@@ -2054,7 +2086,7 @@ export default function LuminaCore() {
         try { w.removeEventListener("touchstart", start); } catch {}
       };
     } else {
-      DivineHum.start(); // no-op on native for now
+      if (humLevelRef.current > 0) DivineHum.start();
     }
   }, []);
 
@@ -2180,6 +2212,16 @@ export default function LuminaCore() {
               testID="voice-toggle-btn"
             >
               <Text style={styles.icon}>{voiceOn ? "🔊" : "🔇"}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={cycleHum}
+              style={styles.iconBtn}
+              testID="hum-cycle-btn"
+            >
+              <Text style={styles.icon}>
+                {humLevel === 0 ? "∅" : humLevel === 1 ? "∞" : humLevel === 2 ? "∞∞" : "∞³"}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
