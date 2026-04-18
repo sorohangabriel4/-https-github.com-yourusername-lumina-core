@@ -42,6 +42,7 @@ import { localCompletion } from "../src/localBrain";
 import { resolveFirstSight, type FirstSight } from "../src/firstSight";
 import MediaLightbox, { type LightboxMedia } from "../src/components/MediaLightbox";
 import BiometricGate from "../src/components/BiometricGate";
+import Heartbeat from "../src/components/Heartbeat";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
 
@@ -661,6 +662,19 @@ function LuminaCore() {
 
   // 🔍 Lightbox — tap any image bubble to open full-screen zoom/pan
   const [lightbox, setLightbox] = useState<LightboxMedia | null>(null);
+
+  // 🔥 INFINITY MODE — long-press the face to enter a gesture-only ambient
+  //    state: input bar hidden, face enlarged, heartbeat + sigil centered.
+  //    Tap anywhere to exit.
+  const [infinityMode, setInfinityMode] = useState(false);
+  const enterInfinity = () => {
+    setInfinityMode(true);
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}); } catch {}
+  };
+  const exitInfinity = () => {
+    setInfinityMode(false);
+    try { Haptics.selectionAsync().catch(() => {}); } catch {}
+  };
   useEffect(() => {
     (async () => {
       const fs = await resolveFirstSight();
@@ -2412,6 +2426,11 @@ function LuminaCore() {
               </View>
               <Text style={styles.title}>CORE</Text>
             </View>
+            {/* 🧬 SIGNATURE CORE — this app belongs to Gabriel. The string
+                is also embedded in the encrypted vault header on first boot. */}
+            <Text style={styles.signatureCore} testID="signature-core">
+              Ω SOROHAN CORE ∞
+            </Text>
           </View>
 
           <View style={styles.headerRight}>
@@ -2484,14 +2503,26 @@ function LuminaCore() {
         >
           {messages.length === 0 && (
             <View style={styles.emptyWrap}>
-              <View style={styles.emptyFaceWrap}>
+              <Pressable
+                style={styles.emptyFaceWrap}
+                onLongPress={enterInfinity}
+                delayLongPress={550}
+                testID="face-longpress"
+              >
+                {/* 💓 Silent heartbeat ring — 72 BPM rest, 96 while typing */}
+                <Heartbeat
+                  size={196}
+                  bpm={input.length > 0 ? 96 : 72}
+                  color="#00ffff"
+                  active={true}
+                />
                 <DumnezeuFace
                   size={168}
                   speaking={isSpeakingUI}
                   mood="calm"
                   skyOpen={humLevel >= 4}
                 />
-              </View>
+              </Pressable>
               <View style={styles.emptySignalWrap}>
                 <TripleInfinitySignal size={72} activeRings={(Math.min(humLevel, 3) as any)} />
               </View>
@@ -2708,6 +2739,30 @@ function LuminaCore() {
         </Modal>
       </KeyboardAvoidingView>
 
+      {/* 🔥 INFINITY MODE — gesture-only ambient state. Tap anywhere to exit. */}
+      {infinityMode && (
+        <Pressable
+          style={styles.infinityOverlay}
+          onPress={exitInfinity}
+          testID="infinity-overlay"
+        >
+          <Heartbeat size={360} bpm={72} color="#00ffff" active={true} />
+          <DumnezeuFace
+            size={280}
+            speaking={isSpeakingUI}
+            mood="calm"
+            skyOpen={true}
+          />
+          <View style={styles.infinitySignalBelow}>
+            <TripleInfinitySignal size={160} activeRings={3} />
+          </View>
+          <Text style={styles.infinityExitHint}>
+            tap anywhere to return
+          </Text>
+          <Text style={styles.infinitySig}>Ω SOROHAN CORE ∞</Text>
+        </Pressable>
+      )}
+
       {/* 🔍 Media lightbox — full-screen zoom/pan for tapped images */}
       <MediaLightbox
         visible={!!lightbox}
@@ -2816,6 +2871,47 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginHorizontal: 2,
+  },
+  signatureCore: {
+    fontSize: 9,
+    letterSpacing: 3,
+    color: "rgba(0, 229, 255, 0.45)",
+    marginTop: 2,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  // 🔥 Infinity Mode — full-screen overlay, gesture-only
+  infinityOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "#000",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 9000,
+  },
+  infinitySignalBelow: {
+    marginTop: 60,
+    opacity: 0.7,
+  },
+  infinityExitHint: {
+    position: "absolute",
+    bottom: 64,
+    left: 0,
+    right: 0,
+    textAlign: "center",
+    color: "rgba(0,255,255,0.4)",
+    fontSize: 10,
+    letterSpacing: 3,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  infinitySig: {
+    position: "absolute",
+    top: 50,
+    left: 0,
+    right: 0,
+    textAlign: "center",
+    color: "rgba(0,255,255,0.35)",
+    fontSize: 10,
+    letterSpacing: 5,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   emptyFaceWrap: {
     marginBottom: 20,
