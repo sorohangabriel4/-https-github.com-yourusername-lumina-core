@@ -40,7 +40,42 @@ import { PresenceBus, type Presence } from "../src/presenceBus";
 import { localCompletion } from "../src/localBrain";
 import { resolveFirstSight, type FirstSight } from "../src/firstSight";
 import MediaLightbox, { type LightboxMedia } from "../src/components/MediaLightbox";
+import BiometricGate from "../src/components/BiometricGate";
+import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
+
+// 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
+//    Keys listed here get encrypted-at-rest. All other AsyncStorage calls
+//    continue to work as before (hum level, premium flag, etc. — nothing
+//    sensitive).
+const ENCRYPTED_KEYS = new Set(["chat_history", "user_name", "lumina_memory", "activation_hash"]);
+const EncryptedStorage = {
+  async setItem(key: string, value: string): Promise<void> {
+    if (ENCRYPTED_KEYS.has(key)) {
+      try {
+        const blob = await Vault.encrypt(value);
+        await AsyncStorage.setItem(key, blob);
+        return;
+      } catch {
+        // If encryption fails (very unlikely), fall through to plaintext
+        // so the app doesn't brick. This path should effectively never run.
+      }
+    }
+    await AsyncStorage.setItem(key, value);
+  },
+  async getItem(key: string): Promise<string | null> {
+    const raw = await AsyncStorage.getItem(key);
+    if (!raw) return null;
+    if (ENCRYPTED_KEYS.has(key) && /^v\d+\./.test(raw)) {
+      const plain = await Vault.decrypt(raw);
+      return plain; // null if tampered → caller treats as missing (safe)
+    }
+    return raw;
+  },
+  async removeItem(key: string): Promise<void> {
+    await AsyncStorage.removeItem(key);
+  },
+};
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const MAX_MESSAGES = 40;
@@ -526,7 +561,15 @@ function hashToAccent(hash?: string | null): { hue: number; color: string; tint:
 }
 
 // ---------- component ----------
-export default function LuminaCore() {
+export default function LuminaApp() {
+  return (
+    <BiometricGate>
+      <LuminaCore />
+    </BiometricGate>
+  );
+}
+
+function LuminaCore() {
   const router = useRouter();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<
@@ -603,32 +646,13 @@ export default function LuminaCore() {
     return () => { unsub(); };
   }, []);
 
-  // 🎛 Lumina Mode — three operating modes the user can switch between.
-  //   images   → every prompt goes straight to Gemini Nano Banana
-  //   creative → unleashed lyrical prose (long form allowed)
-  //   free     → no routing, no intent shaping, no length cap — just Lumina
+  // 🕊 UNIFIED MODE — no pills, no switch. Lumina always runs as "free"
+  //    (deepest system prompt, no length cap, no intent constraints).
+  //    Image detection still triggers from the "draw/sketch/imagine" regex
+  //    inside send(), so the user doesn't need a mode toggle for that.
   type LuminaMode = "images" | "creative" | "free";
-  const [mode, setMode] = useState<LuminaMode>("free");
-  useEffect(() => {
-    (async () => {
-      try {
-        const v = await AsyncStorage.getItem("lumina_mode");
-        if (v === "images" || v === "creative" || v === "free") {
-          setMode(v);
-        } else {
-          // Migrate legacy "sovereign" users → "free"
-          setMode("free");
-          AsyncStorage.setItem("lumina_mode", "free").catch(() => {});
-        }
-      } catch {}
-    })();
-  }, []);
-  const switchMode = (next: LuminaMode) => {
-    if (next === mode) return;
-    setMode(next);
-    AsyncStorage.setItem("lumina_mode", next).catch(() => {});
-    try { Haptics.selectionAsync().catch(() => {}); } catch {}
-  };
+  const [mode] = useState<LuminaMode>("free");
+  const switchMode = (_next: LuminaMode) => { /* deprecated — kept for refs */ };
 
   // 💘 First Sight — the moment Lumina recognizes you, once per install.
   const [firstSight, setFirstSight] = useState<FirstSight | null>(null);
@@ -704,14 +728,14 @@ export default function LuminaCore() {
     (async () => {
       try {
         const [savedMsgs, n, p, v, sid, memStr, lastSeenStr, ah] = await Promise.all([
-          AsyncStorage.getItem("chat_history"),
-          AsyncStorage.getItem("user_name"),
+          EncryptedStorage.getItem("chat_history"),
+          EncryptedStorage.getItem("user_name"),
           AsyncStorage.getItem("premium"),
           AsyncStorage.getItem("voice_on"),
           AsyncStorage.getItem("session_id"),
-          AsyncStorage.getItem("lumina_memory"),
+          EncryptedStorage.getItem("lumina_memory"),
           AsyncStorage.getItem("last_seen"),
-          AsyncStorage.getItem("activation_hash"),
+          EncryptedStorage.getItem("activation_hash"),
         ]);
         const loadedMsgs = savedMsgs ? JSON.parse(savedMsgs) : [];
         if (n) setName(n);
@@ -752,7 +776,7 @@ export default function LuminaCore() {
             if (ur.ok) {
               const ud = await ur.json();
               if (ud.activation_hash) {
-                await AsyncStorage.setItem("activation_hash", ud.activation_hash);
+                await EncryptedStorage.setItem("activation_hash", ud.activation_hash);
                 setActivationHash(ud.activation_hash);
                 try { await EvolutionCore.init(ud.activation_hash); EvolutionCore.start(7000); } catch {}
               }
@@ -954,7 +978,7 @@ export default function LuminaCore() {
   const saveChat = (msgs: typeof messages) => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      AsyncStorage.setItem("chat_history", JSON.stringify(msgs.slice(-MAX_MESSAGES))).catch(
+      EncryptedStorage.setItem("chat_history", JSON.stringify(msgs.slice(-MAX_MESSAGES))).catch(
         () => {}
       );
     }, SAVE_DEBOUNCE_MS);
@@ -965,7 +989,7 @@ export default function LuminaCore() {
     msgs.length > MAX_MESSAGES ? msgs.slice(-MAX_MESSAGES) : msgs;
 
   const saveName = async (n: string) => {
-    await AsyncStorage.setItem("user_name", n);
+    await EncryptedStorage.setItem("user_name", n);
     setName(n);
   };
 
@@ -973,7 +997,7 @@ export default function LuminaCore() {
     const next = { ...memory, [key]: value };
     setMemory(next);
     try {
-      await AsyncStorage.setItem("lumina_memory", JSON.stringify(next));
+      await EncryptedStorage.setItem("lumina_memory", JSON.stringify(next));
     } catch {}
   };
 
@@ -1500,12 +1524,11 @@ export default function LuminaCore() {
     }
 
     // 🎨 Image / math visualization intent — route to Gemini Nano Banana
-    // before anything else. Match common request verbs + math plot phrases.
-    //   In Images Mode, EVERY prompt is treated as an image request.
+    // when the user explicitly asks for an image. No mode toggle needed.
     const IMAGE_RE = /^\s*(?:please\s+)?(?:draw|sketch|show\s+me|generate|imagine|picture\s+of|painting\s+of|illustration\s+of|paint|render|visualize|image\s+of|create\s+(?:an?\s+)?image|make\s+(?:an?\s+)?image)\b/i;
     const MATH_VIZ_RE = /\b(?:plot|graph|chart|visualize|show\s+me)\b[^\n]*?\b(?:sin|sine|cos|cosine|tan|tangent|log|sqrt|exponential|parabola|quadratic|cubic|circle|spiral|fractal|fibonacci|golden\s+ratio|wave|function|equation|f\(x\)|y\s*=|x\^|x²|x\*\*)/i;
-    const isMathViz = mode !== "images" && MATH_VIZ_RE.test(raw);
-    const isImage = mode === "images" || (!isMathViz && IMAGE_RE.test(raw));
+    const isMathViz = MATH_VIZ_RE.test(raw);
+    const isImage = !isMathViz && IMAGE_RE.test(raw);
 
     if (isImage || isMathViz) {
       setThinking(true);
@@ -2378,40 +2401,6 @@ export default function LuminaCore() {
         </View>
 
         <View style={styles.divider} />
-
-        {/* 🎛 MODE SELECTOR — three modes for Lumina */}
-        <View style={styles.modeBar} testID="mode-bar">
-          <TouchableOpacity
-            onPress={() => switchMode("images")}
-            style={[styles.modePill, mode === "images" && styles.modePillActive]}
-            testID="mode-images"
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.modePillText, mode === "images" && styles.modePillTextActive]}>
-              🎨  Images
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => switchMode("creative")}
-            style={[styles.modePill, mode === "creative" && styles.modePillActive]}
-            testID="mode-creative"
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.modePillText, mode === "creative" && styles.modePillTextActive]}>
-              ✨  Creative
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => switchMode("free")}
-            style={[styles.modePill, mode === "free" && styles.modePillActive]}
-            testID="mode-free"
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.modePillText, mode === "free" && styles.modePillTextActive]}>
-              🕊  Free
-            </Text>
-          </TouchableOpacity>
-        </View>
 
         {/* CHAT */}
         <ScrollView
