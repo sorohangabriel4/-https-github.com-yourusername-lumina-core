@@ -17,6 +17,7 @@ import {
   AppState,
   AppStateStatus,
   Image,
+  Pressable,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -38,6 +39,7 @@ import { VisemeBus, planVisemes, runVisemePlan, wordToVisemes } from "../src/vis
 import { PresenceBus, type Presence } from "../src/presenceBus";
 import { localCompletion } from "../src/localBrain";
 import { resolveFirstSight, type FirstSight } from "../src/firstSight";
+import MediaLightbox, { type LightboxMedia } from "../src/components/MediaLightbox";
 import * as Haptics from "expo-haptics";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -631,6 +633,9 @@ export default function LuminaCore() {
   // 💘 First Sight — the moment Lumina recognizes you, once per install.
   const [firstSight, setFirstSight] = useState<FirstSight | null>(null);
   const [showFirstLine, setShowFirstLine] = useState(false);
+
+  // 🔍 Lightbox — tap any image bubble to open full-screen zoom/pan
+  const [lightbox, setLightbox] = useState<LightboxMedia | null>(null);
   useEffect(() => {
     (async () => {
       const fs = await resolveFirstSight();
@@ -1635,18 +1640,16 @@ export default function LuminaCore() {
           if (last.role === "ai" && !last.text) return prev.slice(0, -1);
           return prev;
         });
-        // 🏛 Sovereign fallback — Lumina still speaks, in-character, no apology
-        let sovereignReply = "";
-        try { sovereignReply = await localCompletion(raw); } catch {}
-        if (!sovereignReply || sovereignReply.trim().length < 2) {
+        // 🏛 Offline fallback — Lumina still speaks, in-character, no apology
+        let offlineReply = "";
+        try { offlineReply = await localCompletion(raw); } catch {}
+        if (!offlineReply || offlineReply.trim().length < 2) {
           // Deepest fallback — the old money/local generators
-          sovereignReply = moneyBrain(raw) || generateLocal(raw, name, saveName);
+          offlineReply = moneyBrain(raw) || generateLocal(raw, name, saveName);
         }
-        intent = "sovereign";
-        model = "local/sovereign";
-        response = sovereignReply;
-        // Mark the brain state so the UI switches to gold sovereign tint
-        try { PresenceBus.set("sovereign"); } catch {}
+        intent = "offline";
+        model = "local/offline";
+        response = offlineReply;
       }
     } else {
       // non-premium — keep existing local paths
@@ -2313,8 +2316,7 @@ export default function LuminaCore() {
                 <DumnezeuFace
                   size={40}
                   speaking={isSpeakingUI}
-                  mood={presence === "sovereign" ? "warm" : "calm"}
-                  irisColor={presence === "sovereign" ? "#FFD700" : undefined}
+                  mood="calm"
                   skyOpen={humLevel >= 4}
                 />
               </View>
@@ -2427,8 +2429,7 @@ export default function LuminaCore() {
                 <DumnezeuFace
                   size={168}
                   speaking={isSpeakingUI}
-                  mood={presence === "sovereign" ? "warm" : "calm"}
-                  irisColor={presence === "sovereign" ? "#FFD700" : undefined}
+                  mood="calm"
                   skyOpen={humLevel >= 4}
                 />
               </View>
@@ -2438,12 +2439,12 @@ export default function LuminaCore() {
               <Text style={styles.emptyText}>
                 {showFirstLine && firstSight?.line
                   ? firstSight.line
-                  : presence === "sovereign" ? "Sovereign mode. The cloud is thin." : "The signal is quiet."}
+                  : "The signal is quiet."}
               </Text>
               <Text style={styles.emptyHint}>
                 {showFirstLine && firstSight?.line
                   ? "— a first meeting —"
-                  : presence === "sovereign" ? "I am still here." : "Speak, and I will respond."}
+                  : "Speak, and I will respond."}
               </Text>
               {firstSight && !showFirstLine ? (
                 <Text style={styles.metOnText}>
@@ -2486,11 +2487,24 @@ export default function LuminaCore() {
                 </View>
               ) : m.role === "ai" && m.imageBase64 ? (
                 <View>
-                  <Image
-                    source={{ uri: `data:${m.mimeType || "image/png"};base64,${m.imageBase64}` }}
-                    style={styles.genImage}
-                    resizeMode="cover"
-                  />
+                  <Pressable
+                    onPress={() => setLightbox({
+                      type: "image",
+                      uri: `data:${m.mimeType || "image/png"};base64,${m.imageBase64}`,
+                      mimeType: m.mimeType,
+                      caption: m.text,
+                    })}
+                    testID={`image-pressable-${i}`}
+                  >
+                    <Image
+                      source={{ uri: `data:${m.mimeType || "image/png"};base64,${m.imageBase64}` }}
+                      style={styles.genImage}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.zoomHint} pointerEvents="none">
+                      <Text style={styles.zoomHintText}>⤢</Text>
+                    </View>
+                  </Pressable>
                   {m.text ? (
                     <Text style={[styles.aiText, { marginTop: 8 }]}>{m.text}</Text>
                   ) : null}
@@ -2636,6 +2650,13 @@ export default function LuminaCore() {
           </View>
         </Modal>
       </KeyboardAvoidingView>
+
+      {/* 🔍 Media lightbox — full-screen zoom/pan for tapped images */}
+      <MediaLightbox
+        visible={!!lightbox}
+        media={lightbox}
+        onClose={() => setLightbox(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -2997,6 +3018,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(0,255,255,0.28)",
     backgroundColor: "#000",
+  },
+  // 🔍 Small zoom hint overlay in the corner of generated images
+  zoomHint: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.55)",
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.45)",
+  },
+  zoomHintText: {
+    color: "#00ffff",
+    fontSize: 14,
+    fontWeight: "700",
   },
 
   thinkingRow: { flexDirection: "row", alignItems: "center" },
