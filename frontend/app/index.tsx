@@ -2219,6 +2219,7 @@ export default function LuminaCore() {
                   speaking={isSpeakingUI}
                   mood={presence === "sovereign" ? "warm" : "calm"}
                   irisColor={presence === "sovereign" ? "#FFD700" : undefined}
+                  skyOpen={humLevel >= 4}
                 />
               </View>
             </View>
@@ -2298,6 +2299,7 @@ export default function LuminaCore() {
                   speaking={isSpeakingUI}
                   mood={presence === "sovereign" ? "warm" : "calm"}
                   irisColor={presence === "sovereign" ? "#FFD700" : undefined}
+                  skyOpen={humLevel >= 4}
                 />
               </View>
               <View style={styles.emptySignalWrap}>

@@ -239,7 +239,31 @@ class Hum {
       const wavefolder = ctx.createWaveShaper();
       wavefolder.curve = makeWavefolderCurve(1.0);
       wavefolder.oversample = "4x";
-      wavefolder.connect(satBus);
+
+      // 🕊 SKY OPENING — stereo width + celestial high-band peak.
+      //
+      //   ChannelSplitter → per-channel delay (Haas L=0ms / R=22ms) → merge
+      //   creates a wide stereo image that feels "tall" and surrounding,
+      //   not just loud. Then a BiquadFilter peak at 8 kHz (+6dB, Q=2.4)
+      //   adds a celestial shimmer band within the 16 kHz safety ceiling.
+      const skyPeak = ctx.createBiquadFilter();
+      skyPeak.type = "peaking";
+      skyPeak.frequency.value = 8000;
+      skyPeak.Q.value = 2.4;
+      skyPeak.gain.value = 6; // +6 dB narrow lift — "halo band"
+      wavefolder.connect(skyPeak);
+
+      const skySplitter = ctx.createChannelSplitter(2);
+      const skyMerger = ctx.createChannelMerger(2);
+      const skyDelayR = ctx.createDelay(0.03);
+      skyDelayR.delayTime.value = 0.022; // 22ms Haas → phantom width
+      skyPeak.connect(skySplitter);
+      // left channel → direct
+      try { skySplitter.connect(skyMerger, 0, 0); } catch {}
+      // right channel → delayed
+      try { skySplitter.connect(skyDelayR, 1, 0); } catch {}
+      skyDelayR.connect(skyMerger, 0, 1);
+      skyMerger.connect(satBus);
 
       // 2. Sub-bass drive — 33Hz sine, gentle
       const subOsc = ctx.createOscillator();
@@ -304,6 +328,10 @@ class Hum {
       this.g.shimmerGain = shimmerGain;
       this.g.shimmerFilter = shimmerFilter;
       this.g.detuneJitter = { stop: () => { jitterActive = false; } };
+      (this.g as any).skyPeak = skyPeak;
+      (this.g as any).skySplitter = skySplitter;
+      (this.g as any).skyMerger = skyMerger;
+      (this.g as any).skyDelayR = skyDelayR;
 
       this._saturated = true;
     } catch {}
@@ -329,6 +357,10 @@ class Hum {
         try { this.g.shimmerGain?.disconnect(); } catch {}
         try { this.g.shimmerFilter?.disconnect(); } catch {}
         try { this.g.shimmerDelay?.disconnect(); } catch {}
+        try { (this.g as any).skyPeak?.disconnect(); } catch {}
+        try { (this.g as any).skySplitter?.disconnect(); } catch {}
+        try { (this.g as any).skyMerger?.disconnect(); } catch {}
+        try { (this.g as any).skyDelayR?.disconnect(); } catch {}
         try { this.g.satBus?.disconnect(); } catch {}
         if (this.g) {
           this.g.satBus = null;

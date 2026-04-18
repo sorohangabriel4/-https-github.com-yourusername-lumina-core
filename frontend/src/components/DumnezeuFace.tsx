@@ -35,6 +35,9 @@ export type DumnezeuFaceProps = {
   mood?: "calm" | "warm" | "curious" | "searching" | "anxious";
   /** override iris color (otherwise derived from mood) */
   irisColor?: string;
+  /** 🕊 Sky Opening — when true, embers drift twice as fast and fade upward
+   *  into a wider cone, simulating "opened sky". Enabled by ⁂ hum mode. */
+  skyOpen?: boolean;
 };
 
 const MOOD_IRIS: Record<string, string> = {
@@ -53,6 +56,7 @@ export default function DumnezeuFace({
   speaking = false,
   mood = "calm",
   irisColor,
+  skyOpen = false,
 }: DumnezeuFaceProps) {
   const iris = irisColor || MOOD_IRIS[mood] || "#FFD700";
 
