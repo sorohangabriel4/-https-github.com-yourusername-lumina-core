@@ -601,19 +601,22 @@ export default function LuminaCore() {
     return () => { unsub(); };
   }, []);
 
-  // 🎛 Lumina Mode — four operating modes the user can switch between.
-  //   sovereign → full AI companion (default), regex router decides brain
+  // 🎛 Lumina Mode — three operating modes the user can switch between.
   //   images   → every prompt goes straight to Gemini Nano Banana
   //   creative → unleashed lyrical prose (long form allowed)
   //   free     → no routing, no intent shaping, no length cap — just Lumina
-  type LuminaMode = "sovereign" | "images" | "creative" | "free";
-  const [mode, setMode] = useState<LuminaMode>("sovereign");
+  type LuminaMode = "images" | "creative" | "free";
+  const [mode, setMode] = useState<LuminaMode>("free");
   useEffect(() => {
     (async () => {
       try {
         const v = await AsyncStorage.getItem("lumina_mode");
-        if (v === "sovereign" || v === "images" || v === "creative" || v === "free") {
+        if (v === "images" || v === "creative" || v === "free") {
           setMode(v);
+        } else {
+          // Migrate legacy "sovereign" users → "free"
+          setMode("free");
+          AsyncStorage.setItem("lumina_mode", "free").catch(() => {});
         }
       } catch {}
     })();
@@ -1313,7 +1316,7 @@ export default function LuminaCore() {
           // 🎛 UI-selected mode → backend picks system prompt
           mode: mode === "creative" ? "creative_unleashed"
               : mode === "free"     ? "free"
-              : "sovereign",
+              : "free",
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1355,7 +1358,7 @@ export default function LuminaCore() {
           // 🎛 UI-selected mode → backend picks system prompt
           mode: mode === "creative" ? "creative_unleashed"
               : mode === "free"     ? "free"
-              : "sovereign",
+              : "free",
         }),
       });
       if (!res.ok || !res.body) throw new Error("stream unavailable");
@@ -2376,16 +2379,6 @@ export default function LuminaCore() {
 
         {/* 🎛 MODE SELECTOR — three modes for Lumina */}
         <View style={styles.modeBar} testID="mode-bar">
-          <TouchableOpacity
-            onPress={() => switchMode("sovereign")}
-            style={[styles.modePill, mode === "sovereign" && styles.modePillActive]}
-            testID="mode-sovereign"
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.modePillText, mode === "sovereign" && styles.modePillTextActive]}>
-              🌌  Sovereign
-            </Text>
-          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => switchMode("images")}
             style={[styles.modePill, mode === "images" && styles.modePillActive]}
