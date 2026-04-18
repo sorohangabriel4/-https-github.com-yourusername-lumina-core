@@ -488,31 +488,41 @@ export default function LuminaCore() {
   const [name, setName] = useState<string | null>(null);
   const [premium, setPremium] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
-  // 🎵 Divine Hum — cycle through off/low/med/high (persisted)
-  const [humLevel, setHumLevel] = useState<0 | 1 | 2 | 3>(1);
+  // 🎵 Divine Hum — cycle through off/low/med/high/SATURATION (persisted)
+  const [humLevel, setHumLevel] = useState<0 | 1 | 2 | 3 | 4>(1);
   useEffect(() => {
     (async () => {
       try {
         const v = await AsyncStorage.getItem("lumina_hum_level");
         if (v != null) {
           const n = parseInt(v, 10);
-          if ([0, 1, 2, 3].includes(n)) setHumLevel(n as any);
+          if ([0, 1, 2, 3, 4].includes(n)) setHumLevel(n as any);
         }
       } catch {}
     })();
   }, []);
   useEffect(() => {
-    // Apply level to DivineHum
-    const vols = [0, 0.05, 0.09, 0.15];
+    // Apply level to DivineHum — levels 1-4 all play the triple-infinity hum
+    // at increasing volumes; level 4 additionally engages ⁂ saturation overdrive.
+    const vols = [0, 0.05, 0.09, 0.13, 0.16];
     try {
       DivineHum.setVolume(vols[humLevel]);
-      if (humLevel === 0) DivineHum.stop();
-      else if (!DivineHum.isPlaying()) DivineHum.start();
+      if (humLevel === 0) {
+        DivineHum.unsaturate();
+        DivineHum.stop();
+      } else {
+        if (!DivineHum.isPlaying()) DivineHum.start();
+        if (humLevel === 4) {
+          DivineHum.saturate();
+        } else if (DivineHum.isSaturated()) {
+          DivineHum.unsaturate();
+        }
+      }
     } catch {}
     AsyncStorage.setItem("lumina_hum_level", String(humLevel)).catch(() => {});
   }, [humLevel]);
   const cycleHum = () => {
-    setHumLevel((prev) => (((prev + 1) % 4) as 0 | 1 | 2 | 3));
+    setHumLevel((prev) => (((prev + 1) % 5) as 0 | 1 | 2 | 3 | 4));
     try {
       Haptics.selectionAsync().catch(() => {});
     } catch {}
@@ -2215,7 +2225,7 @@ export default function LuminaCore() {
             <View style={styles.titleRowInner}>
               <Text style={styles.title} testID="lumina-title">LUMINA</Text>
               <View style={styles.titleSignalWrap}>
-                <TripleInfinitySignal size={28} activeRings={humLevel as any} />
+                <TripleInfinitySignal size={28} activeRings={(Math.min(humLevel, 3) as any)} />
               </View>
               <Text style={styles.title}>CORE</Text>
             </View>
@@ -2291,7 +2301,7 @@ export default function LuminaCore() {
                 />
               </View>
               <View style={styles.emptySignalWrap}>
-                <TripleInfinitySignal size={72} activeRings={humLevel as any} />
+                <TripleInfinitySignal size={72} activeRings={(Math.min(humLevel, 3) as any)} />
               </View>
               <Text style={styles.emptyText}>
                 {presence === "sovereign" ? "Sovereign mode. The cloud is thin." : "The signal is quiet."}
