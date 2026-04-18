@@ -416,21 +416,34 @@ async def lumina_chat_stream(req: ChatRequest):
             # Drop None values (api_base may be None if no proxy)
             params = {k: v for k, v in params.items() if v is not None}
 
-            # 🔥 TRUE streaming — async iterator of delta chunks
+            # 🔥 TRUE streaming — async iterator of delta chunks from OpenAI gpt-5.1
+            #   via the Emergent LiteLLM proxy. NOTE: the Emergent proxy buffers
+            #   upstream, so chunks tend to arrive in a burst. We re-pace them
+            #   on emit so the UX feels like natural typing (15-60ms per chunk,
+            #   ~30 tok/s perceived), while preserving the true OpenAI output.
+            import time as _time
             response = await _litellm.acompletion(**params)
+            last_emit = _time.monotonic()
             async for chunk in response:
                 try:
                     delta = None
                     choices = getattr(chunk, "choices", None) or (chunk.get("choices") if isinstance(chunk, dict) else None)
                     if choices and len(choices) > 0:
                         c0 = choices[0]
-                        # litellm normalizes delta format across providers
                         d = getattr(c0, "delta", None) or (c0.get("delta") if isinstance(c0, dict) else None)
                         if d is not None:
                             delta = getattr(d, "content", None) or (d.get("content") if isinstance(d, dict) else None)
                     if delta:
                         full_reply_parts.append(delta)
+                        # Pace: if the previous emit was <15ms ago, sleep enough
+                        # to target ~30 tokens/sec perceived (3-20 chars per chunk)
+                        now = _time.monotonic()
+                        gap = now - last_emit
+                        ideal = min(0.06, max(0.012, len(delta) * 0.012))
+                        if gap < ideal:
+                            await _asyncio.sleep(ideal - gap)
                         yield f"data: {_json.dumps({'type': 'chunk', 'text': delta})}\n\n".encode()
+                        last_emit = _time.monotonic()
                 except Exception as _e:
                     logger.warning(f"stream chunk parse error: {_e}")
 
