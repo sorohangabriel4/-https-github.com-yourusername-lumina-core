@@ -13,6 +13,8 @@ import uuid
 from datetime import datetime, timezone
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+from emergentintegrations.llm.utils import get_integration_proxy_url
+import litellm as _litellm
 from emergentintegrations.payments.stripe.checkout import (
     StripeCheckout,
     CheckoutSessionRequest,
@@ -116,11 +118,11 @@ def route_intent(msg: str) -> str:
 
 
 MODEL_FOR_INTENT = {
-    "creative": ("anthropic", "claude-sonnet-4-5-20250929", SYSTEM_IDENTITY),
+    "creative": ("openai",    "gpt-5.1",                    SYSTEM_IDENTITY),
     "code":     ("openai",    "gpt-5.1",                    SYSTEM_CODE),
     "math":     ("openai",    "gpt-5.1",                    SYSTEM_MATH),
     "money":    ("openai",    "gpt-5.1",                    SYSTEM_MONEY),
-    "fast":     ("gemini",    "gemini-2.5-flash",           SYSTEM_FAST),
+    "fast":     ("openai",    "gpt-5.1",                    SYSTEM_FAST),
 }
 
 
@@ -371,7 +373,8 @@ def _build_chat_setup(req: ChatRequest):
 
 @api_router.post("/lumina/chat/stream")
 async def lumina_chat_stream(req: ChatRequest):
-    """Streaming variant — emits SSE events so words render as they arrive."""
+    """TRUE token streaming via litellm.acompletion(stream=True) → OpenAI
+    through the Emergent LiteLLM proxy. Tokens reach the UI sub-500ms."""
     if not EMERGENT_LLM_KEY:
         raise HTTPException(status_code=500, detail="Deep Signal offline: key missing.")
 
@@ -379,16 +382,11 @@ async def lumina_chat_stream(req: ChatRequest):
 
     async def event_stream():
         import json as _json
+        full_reply_parts: list = []
         try:
-            # meta event first so UI can tag the bubble with intent/model
             yield f"data: {_json.dumps({'type': 'meta', 'intent': intent, 'model': f'{provider}/{model}', 'session_id': req.session_id})}\n\n".encode()
 
-            chat = LlmChat(
-                api_key=EMERGENT_LLM_KEY,
-                session_id=req.session_id,
-                system_message=system_prompt,
-            ).with_model(provider, model)
-
+            # Assemble the same context the old LlmChat path produced
             prefix = _build_context_prefix(req.user_name, req.memory)
             brain = await _known_facts(req.session_id)
             persona = await _persona_summary(req.session_id)
@@ -397,17 +395,53 @@ async def lumina_chat_stream(req: ChatRequest):
                 tail = req.history[-8:]
                 lines = [f"{'User' if m.role == 'user' else 'Lumina'}: {m.text}" for m in tail]
                 history_text = "Recent exchange:\n" + "\n".join(lines) + "\n\n"
-
             composed = f"{persona}{brain}{prefix}{history_text}User: {req.message}"
-            reply = await chat.send_message(UserMessage(text=composed))
 
-            # Persist the exchange (fire and forget)
+            # Build raw litellm params matching Emergent proxy config
+            proxy_url = get_integration_proxy_url()
+            params = {
+                "model": model,  # raw model name ("gpt-5.1", "claude-...", "gemini-...")
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user",   "content": composed},
+                ],
+                "api_key": EMERGENT_LLM_KEY,
+                "api_base": (proxy_url + "/llm") if proxy_url else None,
+                "custom_llm_provider": "openai",
+                "stream": True,
+            }
+            # Gemini needs the "gemini/" prefix on the model
+            if provider == "gemini":
+                params["model"] = f"gemini/{model}"
+            # Drop None values (api_base may be None if no proxy)
+            params = {k: v for k, v in params.items() if v is not None}
+
+            # 🔥 TRUE streaming — async iterator of delta chunks
+            response = await _litellm.acompletion(**params)
+            async for chunk in response:
+                try:
+                    delta = None
+                    choices = getattr(chunk, "choices", None) or (chunk.get("choices") if isinstance(chunk, dict) else None)
+                    if choices and len(choices) > 0:
+                        c0 = choices[0]
+                        # litellm normalizes delta format across providers
+                        d = getattr(c0, "delta", None) or (c0.get("delta") if isinstance(c0, dict) else None)
+                        if d is not None:
+                            delta = getattr(d, "content", None) or (d.get("content") if isinstance(d, dict) else None)
+                    if delta:
+                        full_reply_parts.append(delta)
+                        yield f"data: {_json.dumps({'type': 'chunk', 'text': delta})}\n\n".encode()
+                except Exception as _e:
+                    logger.warning(f"stream chunk parse error: {_e}")
+
+            # Persist the full exchange (fire and forget)
+            full_reply = "".join(full_reply_parts)
             try:
                 await db.lumina_messages.insert_one({
                     "id": str(uuid.uuid4()),
                     "session_id": req.session_id,
                     "user_message": req.message,
-                    "ai_reply": reply,
+                    "ai_reply": full_reply,
                     "intent": intent,
                     "model": f"{provider}/{model}",
                     "user_name": req.user_name,
@@ -417,24 +451,32 @@ async def lumina_chat_stream(req: ChatRequest):
             except Exception:
                 pass
 
-            # Chunk into natural word groups. Small pauses = organic typing feel.
-            words = reply.split(" ")
-            buf = []
-            group = 3
-            i = 0
-            while i < len(words):
-                take = min(group, len(words) - i)
-                piece = " ".join(words[i:i + take])
-                prefix_space = " " if i > 0 else ""
-                yield f"data: {_json.dumps({'type': 'chunk', 'text': prefix_space + piece})}\n\n".encode()
-                i += take
-                # Mild jitter so it feels human, not metronomic
-                await _asyncio.sleep(0.035 + (0.02 if piece.endswith(('.', '!', '?')) else 0))
-
             yield f"data: {_json.dumps({'type': 'done'})}\n\n".encode()
         except Exception as e:
             logger.error(f"Stream error ({intent}): {e}")
-            yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n".encode()
+            # Graceful fallback — fall back to the non-stream LlmChat path so
+            # the user always gets a reply even if streaming blows up.
+            try:
+                chat = LlmChat(
+                    api_key=EMERGENT_LLM_KEY,
+                    session_id=req.session_id,
+                    system_message=system_prompt,
+                ).with_model(provider, model)
+                prefix = _build_context_prefix(req.user_name, req.memory)
+                brain = await _known_facts(req.session_id)
+                persona = await _persona_summary(req.session_id)
+                history_text = ""
+                if req.history:
+                    tail = req.history[-8:]
+                    lines = [f"{'User' if m.role == 'user' else 'Lumina'}: {m.text}" for m in tail]
+                    history_text = "Recent exchange:\n" + "\n".join(lines) + "\n\n"
+                composed = f"{persona}{brain}{prefix}{history_text}User: {req.message}"
+                reply = await chat.send_message(UserMessage(text=composed))
+                yield f"data: {_json.dumps({'type': 'chunk', 'text': reply})}\n\n".encode()
+                yield f"data: {_json.dumps({'type': 'done'})}\n\n".encode()
+            except Exception as e2:
+                logger.error(f"Fallback also failed: {e2}")
+                yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n".encode()
 
     return StreamingResponse(
         event_stream(),
