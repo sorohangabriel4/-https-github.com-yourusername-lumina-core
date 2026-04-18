@@ -30,6 +30,7 @@ import { VoiceBus } from "../src/voiceBus";
 import { MoodCore } from "../src/mood";
 import { tryPlot, type PlotData } from "../src/math";
 import MathPlot from "../src/components/MathPlot";
+import DumnezeuFace from "../src/components/DumnezeuFace";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const MAX_MESSAGES = 40;
@@ -486,6 +487,7 @@ export default function LuminaCore() {
   const [memory, setMemory] = useState<Record<string, string>>({});
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState("");
+  const [isSpeakingUI, setIsSpeakingUI] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [activationHash, setActivationHash] = useState<string | null>(null);
   const [transitionPhase, setTransitionPhase] = useState<
@@ -994,6 +996,7 @@ export default function LuminaCore() {
     // Preempt: cut whatever is currently speaking
     _cancelSynth();
     isSpeakingRef.current = true;
+    setIsSpeakingUI(true);
 
     const rate = personalRate();
     const pitch = personalPitch();
@@ -1009,14 +1012,15 @@ export default function LuminaCore() {
         if (!w || !w.speechSynthesis || !Utter) {
           // no engine available — silent no-op
           isSpeakingRef.current = false;
+          setIsSpeakingUI(false);
           return;
         }
         const utter = new Utter(trimmed);
         utter.lang = "en-US";
         utter.pitch = pitch;
         utter.rate = rate;
-        utter.onend = () => { isSpeakingRef.current = false; };
-        utter.onerror = () => { isSpeakingRef.current = false; };
+        utter.onend = () => { isSpeakingRef.current = false; setIsSpeakingUI(false); };
+        utter.onerror = () => { isSpeakingRef.current = false; setIsSpeakingUI(false); };
         w.speechSynthesis.speak(utter);
         return;
       }
@@ -1026,12 +1030,13 @@ export default function LuminaCore() {
         language: "en-US",
         pitch,
         rate,
-        onDone: () => { isSpeakingRef.current = false; },
-        onError: () => { isSpeakingRef.current = false; },
-        onStopped: () => { isSpeakingRef.current = false; },
+        onDone: () => { isSpeakingRef.current = false; setIsSpeakingUI(false); },
+        onError: () => { isSpeakingRef.current = false; setIsSpeakingUI(false); },
+        onStopped: () => { isSpeakingRef.current = false; setIsSpeakingUI(false); },
       });
     } catch {
       isSpeakingRef.current = false;
+      setIsSpeakingUI(false);
     }
   };
 
@@ -2020,11 +2025,9 @@ export default function LuminaCore() {
                   },
                 ]}
               />
-              <Image
-                source={require("../assets/images/lumina_avatar.png")}
-                style={styles.avatarImg}
-                resizeMode="cover"
-              />
+              <View style={styles.avatarImgWrap}>
+                <DumnezeuFace size={40} speaking={isSpeakingUI} />
+              </View>
             </View>
             <Text style={styles.title} testID="lumina-title">
               LUMINA ∞ CORE
@@ -2082,11 +2085,9 @@ export default function LuminaCore() {
         >
           {messages.length === 0 && (
             <View style={styles.emptyWrap}>
-              <Image
-                source={require("../assets/images/lumina_avatar.png")}
-                style={styles.emptyAvatar}
-                resizeMode="contain"
-              />
+              <View style={styles.emptyFaceWrap}>
+                <DumnezeuFace size={168} speaking={isSpeakingUI} mood="calm" />
+              </View>
               <Text style={styles.emptyText}>The signal is quiet.</Text>
               <Text style={styles.emptyHint}>Speak, and I will respond.</Text>
             </View>
@@ -2349,6 +2350,17 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     borderWidth: 1,
     borderColor: "rgba(0,255,255,0.35)",
+  },
+  avatarImgWrap: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyFaceWrap: {
+    marginBottom: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
   title: {
     color: CYAN,
