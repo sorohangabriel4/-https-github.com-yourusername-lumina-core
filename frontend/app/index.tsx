@@ -601,6 +601,29 @@ export default function LuminaCore() {
     return () => { unsub(); };
   }, []);
 
+  // 🎛 Lumina Mode — three operating modes the user can switch between.
+  //   sovereign → full AI companion (default), regex router decides brain
+  //   images   → every prompt goes straight to Gemini Nano Banana
+  //   creative → unleashed lyrical prose (long form allowed)
+  type LuminaMode = "sovereign" | "images" | "creative";
+  const [mode, setMode] = useState<LuminaMode>("sovereign");
+  useEffect(() => {
+    (async () => {
+      try {
+        const v = await AsyncStorage.getItem("lumina_mode");
+        if (v === "sovereign" || v === "images" || v === "creative") {
+          setMode(v);
+        }
+      } catch {}
+    })();
+  }, []);
+  const switchMode = (next: LuminaMode) => {
+    if (next === mode) return;
+    setMode(next);
+    AsyncStorage.setItem("lumina_mode", next).catch(() => {});
+    try { Haptics.selectionAsync().catch(() => {}); } catch {}
+  };
+
   // 💘 First Sight — the moment Lumina recognizes you, once per install.
   const [firstSight, setFirstSight] = useState<FirstSight | null>(null);
   const [showFirstLine, setShowFirstLine] = useState(false);
@@ -1283,6 +1306,8 @@ export default function LuminaCore() {
           rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
           // 🌙 soft_open — carryover from last stressed session. LLM opens gently.
           soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
+          // 🎛 UI-selected mode → backend picks system prompt
+          mode: mode === "creative" ? "creative_unleashed" : "sovereign",
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1321,6 +1346,8 @@ export default function LuminaCore() {
           history: recent,
           rhythm: (EvolutionCore.getRhythmMode?.() ?? "neutral"),
           soft_open: (MoodCore.shouldSoftOpen?.() ?? false),
+          // 🎛 UI-selected mode → backend picks system prompt
+          mode: mode === "creative" ? "creative_unleashed" : "sovereign",
         }),
       });
       if (!res.ok || !res.body) throw new Error("stream unavailable");
@@ -1458,10 +1485,11 @@ export default function LuminaCore() {
 
     // 🎨 Image / math visualization intent — route to Gemini Nano Banana
     // before anything else. Match common request verbs + math plot phrases.
+    //   In Images Mode, EVERY prompt is treated as an image request.
     const IMAGE_RE = /^\s*(?:please\s+)?(?:draw|sketch|show\s+me|generate|imagine|picture\s+of|painting\s+of|illustration\s+of|paint|render|visualize|image\s+of|create\s+(?:an?\s+)?image|make\s+(?:an?\s+)?image)\b/i;
     const MATH_VIZ_RE = /\b(?:plot|graph|chart|visualize|show\s+me)\b[^\n]*?\b(?:sin|sine|cos|cosine|tan|tangent|log|sqrt|exponential|parabola|quadratic|cubic|circle|spiral|fractal|fibonacci|golden\s+ratio|wave|function|equation|f\(x\)|y\s*=|x\^|x²|x\*\*)/i;
-    const isMathViz = MATH_VIZ_RE.test(raw);
-    const isImage = !isMathViz && IMAGE_RE.test(raw);
+    const isMathViz = mode !== "images" && MATH_VIZ_RE.test(raw);
+    const isImage = mode === "images" || (!isMathViz && IMAGE_RE.test(raw));
 
     if (isImage || isMathViz) {
       setThinking(true);
@@ -2338,6 +2366,40 @@ export default function LuminaCore() {
 
         <View style={styles.divider} />
 
+        {/* 🎛 MODE SELECTOR — three modes for Lumina */}
+        <View style={styles.modeBar} testID="mode-bar">
+          <TouchableOpacity
+            onPress={() => switchMode("sovereign")}
+            style={[styles.modePill, mode === "sovereign" && styles.modePillActive]}
+            testID="mode-sovereign"
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.modePillText, mode === "sovereign" && styles.modePillTextActive]}>
+              🌌  Sovereign
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => switchMode("images")}
+            style={[styles.modePill, mode === "images" && styles.modePillActive]}
+            testID="mode-images"
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.modePillText, mode === "images" && styles.modePillTextActive]}>
+              🎨  Images
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => switchMode("creative")}
+            style={[styles.modePill, mode === "creative" && styles.modePillActive]}
+            testID="mode-creative"
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.modePillText, mode === "creative" && styles.modePillTextActive]}>
+              ✨  Creative
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         {/* CHAT */}
         <ScrollView
           style={styles.chat}
@@ -2492,7 +2554,15 @@ export default function LuminaCore() {
             style={styles.input}
             value={input}
             onChangeText={setInput}
-            placeholder={listening ? "listening..." : "speak..."}
+            placeholder={
+              listening
+                ? "listening..."
+                : mode === "images"
+                  ? "describe an image..."
+                  : mode === "creative"
+                    ? "unleash the pen..."
+                    : "speak..."
+            }
             placeholderTextColor="#006666"
             onSubmitEditing={() => send()}
             returnKeyType="send"
@@ -2714,6 +2784,47 @@ const styles = StyleSheet.create({
     backgroundColor: CYAN,
     opacity: 0.2,
     marginHorizontal: 16,
+  },
+
+  // 🎛 Mode selector — three pills under the header divider
+  modeBar: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 6,
+    justifyContent: "center",
+  },
+  modePill: {
+    flex: 1,
+    minHeight: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(0, 229, 255, 0.18)",
+    backgroundColor: "rgba(0, 229, 255, 0.03)",
+  },
+  modePillActive: {
+    borderColor: CYAN,
+    backgroundColor: "rgba(0, 229, 255, 0.14)",
+    shadowColor: CYAN,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  modePillText: {
+    fontSize: 12,
+    letterSpacing: 1.2,
+    color: "rgba(0, 229, 255, 0.55)",
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  modePillTextActive: {
+    color: CYAN,
+    fontWeight: "700",
   },
 
   chat: { flex: 1 },

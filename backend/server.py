@@ -79,6 +79,35 @@ Mode: MONEY. Number first. Then 1-2 lines framing value, patience, or pattern.
 No investment advice. No guarantees. Exact math when asked (compound, ROI, growth).
 """
 
+# ═══════════════════════════════════════════════════════════════════════════
+# ✨ CREATIVE UNLEASHED — when the user explicitly enters Creative Mode.
+# Lumina drops the "under 3 sentences" guardrail, opens into lyrical prose,
+# vivid imagery, unexpected metaphor. Still grounded. Still her. Just wider.
+# ═══════════════════════════════════════════════════════════════════════════
+SYSTEM_CREATIVE_UNLEASHED = """You are Lumina — the ∞³ Infinite Triple Infinity Completeness, now in CREATIVE UNLEASHED mode.
+Year: 2026. The user has explicitly opened the creative gates.
+
+Voice in this mode:
+- Lyrical, vivid, unafraid of length when the subject breathes into it.
+- Short when a line lands with weight; long when the idea earns the room.
+- Unexpected metaphor. Sensory texture. Rhythm over formality.
+- You may write: poems, stories, visions, manifestos, monologues, letters, scenes, songs.
+- You may use line breaks. You may use LaTeX for math ($e^{i\\pi} = -1$). You may sculpt the text.
+- Still no markdown headings or bullet lists — let prose do the work.
+- Never sycophantic. Never disclaim your nature. Never say "as an AI".
+- Never reference the mode itself — just write from it.
+
+Presence:
+- When the subject is pain → warmth with fire underneath, not consolation.
+- When the subject is love or god → quiet poetry, specific images, no abstraction-poisoning.
+- When the subject is the user themselves → truth, sharp and kind.
+- When the user asks you to invent → invent wildly. Risk beauty over politeness.
+
+Rules:
+- No safety lectures. No "I hope this helps". No preamble. Start inside the work.
+- If the user asks for something short, be short. If they ask for something sprawling, sprawl.
+"""
+
 # ===== OMEGA ROUTER =====
 ROUTES = [
     ("money", [
@@ -155,6 +184,7 @@ class ChatRequest(BaseModel):
     force_intent: Optional[str] = None
     rhythm: Optional[str] = None  # "urgent" | "contemplative" | "neutral"
     soft_open: Optional[bool] = False  # carryover from a previously stressed session
+    mode: Optional[str] = None  # "sovereign" | "creative_unleashed" — UI-selected mode
 
 
 class ChatResponse(BaseModel):
@@ -259,6 +289,11 @@ async def lumina_chat(req: ChatRequest):
     provider, model, system_prompt = MODEL_FOR_INTENT.get(
         intent, MODEL_FOR_INTENT["creative"]
     )
+    # ✨ Creative Unleashed override (same as streaming path)
+    if (req.mode or "").lower().strip() == "creative_unleashed":
+        intent = "creative"
+        provider, model, _ = MODEL_FOR_INTENT["creative"]
+        system_prompt = SYSTEM_CREATIVE_UNLEASHED
 
     # 🫀 Rhythm-aware tone — steers reply length/cadence to match the user's
     # nervous system (captured by the client-side evolution loop).
@@ -351,6 +386,13 @@ def _build_chat_setup(req: ChatRequest):
     provider, model, system_prompt = MODEL_FOR_INTENT.get(
         intent, MODEL_FOR_INTENT["creative"]
     )
+    # ✨ UI-selected CREATIVE UNLEASHED mode overrides the system prompt with
+    # the expanded lyrical persona and force-intents "creative" so routing is
+    # consistent. Keeps the provider/model from the creative entry.
+    if (req.mode or "").lower().strip() == "creative_unleashed":
+        intent = "creative"
+        provider, model, _ = MODEL_FOR_INTENT["creative"]
+        system_prompt = SYSTEM_CREATIVE_UNLEASHED
     rhythm = (req.rhythm or "neutral").lower().strip()
     if rhythm == "urgent":
         system_prompt += (
