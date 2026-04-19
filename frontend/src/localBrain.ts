@@ -194,9 +194,14 @@ const CODE_POOL: string[] = [
 ];
 
 function codeAnswer(t: string): string | null {
-  if (!/```|;\s*$|function\s|def\s|var\s|let\s|const\s|=>|class\s|import\s|error:|stack\s*trace|null|undefined|exception/i.test(t)) {
-    return null;
-  }
+  // Tightened: require a real code signal, not common English words.
+  //   - triple-backtick fences
+  //   - lines ending in `;`
+  //   - function/def/class/import keyword
+  //   - arrow functions
+  //   - explicit "error:" / "traceback" prefixes
+  const strong = /```|(^|\n)[^\n]*;\s*$|\b(?:function|def|class|import|interface|return)\s|=>|traceback|stack\s*trace|(^|\n)\s*error:/i;
+  if (!strong.test(t)) return null;
   return pick(CODE_POOL, "code");
 }
 
@@ -323,25 +328,14 @@ export function combinedOfflineBrain(userMessage: string): {
 
   const firing = order.filter(([, v]) => !!v);
   if (firing.length === 0) {
-    const opener = pick(BASELINE_POOL, "baseline");
-    const follow = pick(FOLLOWUP_POOL, "follow");
-    return { text: `${opener} ${follow}`, voice: "baseline" };
+    // Pure baseline — one presence line, no follow-up. Quiet is honest.
+    return { text: pick(BASELINE_POOL, "baseline"), voice: "baseline" };
   }
 
+  // SINGLE-VOICE reply. Fusion of two specialists + a follow-up clause
+  // was making offline replies feel like a cold reading. One line wins.
   const [primaryVoice, primary] = firing[0];
-  if (firing.length === 1) {
-    // Give singletons a closing breath so replies don't feel oracle-dead.
-    const tail = pick(FOLLOWUP_POOL, "follow");
-    return { text: `${primary} ${tail}`, voice: primaryVoice };
-  }
-
-  // Two-voice fusion: primary + secondary + optional baseline closer.
-  const [, secondary] = firing[1];
-  const closer = Math.random() < 0.35 ? " " + pick(FOLLOWUP_POOL, "follow") : "";
-  return {
-    text: `${primary} ${secondary}${closer}`.trim(),
-    voice: "fused",
-  };
+  return { text: (primary as string).trim(), voice: primaryVoice };
 }
 
 // ───────────────────────────────────────────────────────────────────────
