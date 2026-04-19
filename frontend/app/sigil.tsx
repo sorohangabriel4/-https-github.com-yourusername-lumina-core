@@ -82,12 +82,23 @@ void main(){
     vec2 tp=(u_touch-0.5)*u_warp;
     vec2 d=p-tp;
     float r=length(d)+0.001;
-    p+=(d/r)*0.6/(r+0.8);
+    // 🧲 MAX — stronger gravity lens + swirl on drag.
+    //   Pulls the field toward the touch and adds a perpendicular twist.
+    p += (d/r) * 1.1 / (r + 0.55);
+    vec2 perp = vec2(-d.y, d.x) / r;
+    p += perp * 0.35 / (r + 0.7);
   }
   float freq = u_freq + u_seed * 2.0;
+  // 🧬 MAX UPGRADE — 3-octave field + chromatic split for extra depth.
+  //   Each octave contributes less but at a different frequency + phase.
   float v = sin(freq*p.x+t+u_seed*5.0)
           + cos(freq*p.y-t+u_seed*3.0)
           + sin(p.x*p.y*(4.0+u_seed*3.0));
+  // Second octave — finer detail, half amplitude
+  v += 0.55 * sin(freq*1.93*p.x + t*1.3 + u_seed*7.1);
+  v += 0.55 * cos(freq*1.93*p.y - t*1.1 - u_seed*4.3);
+  // Third octave — finest grain, quarter amplitude
+  v += 0.28 * sin((p.x*2.7 + p.y*2.1)*(freq*0.6) + t*1.7 + u_seed*11.0);
 
   // 💠 imperfection — u_noise scales the broken-perfection layers.
   // u_noise default = 0.2, amplified ×5 so the current feel is preserved.
@@ -261,11 +272,22 @@ window.LUMINA_ENGINE = {
   setVoice: (v) => { if (typeof v === "number") targetVoice = Math.max(0, Math.min(1, v)); },
   setReawaken: (r) => { if (typeof r === "number") targetReawaken = Math.max(0, Math.min(1, r)); }
 };
+// Accepts any string as a seed. Hashes to [0,1] deterministically.
+function stringToSeed(s){
+  let h = 0x811c9dc5 >>> 0;
+  const str = String(s || "");
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return (h >>> 0) / 0xffffffff;
+}
 function onHostMsg(raw){
   try{
     const d = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!d) return;
     if (d.type === "setHash" && d.hash){ ACTIVATION_HASH = d.hash; seed = hashToFloat(d.hash); }
+    if (d.type === "setSeed" && typeof d.value === "string"){ seed = stringToSeed(d.value); }
     if (d.type === "genome" && d.genome){ applyGenome(d.genome); }
     if (d.type === "voice" && typeof d.energy === "number"){ targetVoice = Math.max(0, Math.min(1, d.energy)); }
     if (d.type === "reawaken" && typeof d.value === "number"){ targetReawaken = Math.max(0, Math.min(1, d.value)); }
@@ -283,6 +305,50 @@ export default function SigilField() {
   const webRef = useRef<any>(null);
   const iframeRef = useRef<any>(null);
   const dwellStartRef = useRef<number>(0);
+
+  // 🧬 SEED PIN — cycle a custom seed string through the shader. The £ is
+  //   the default. Tap the seed chip to cycle: £ → ∞ → Ω → ✦ → name → £
+  const SEED_PRESETS = ["£", "∞", "Ω", "✦"];
+  const [seedIdx, setSeedIdx] = useState<number>(0);
+  const [customSeed, setCustomSeed] = useState<string>("£");
+
+  useEffect(() => {
+    (async () => {
+      const saved = await AsyncStorage.getItem("sigil_seed_pin");
+      if (saved) { setCustomSeed(saved); }
+    })();
+  }, []);
+
+  const pushSeed = (s: string) => {
+    const payload = JSON.stringify({ type: "setSeed", value: s });
+    if (Platform.OS === "web") {
+      try { iframeRef.current?.contentWindow?.postMessage(payload, "*"); } catch {}
+    } else if (webRef.current?.postMessage) {
+      try { webRef.current.postMessage(payload); } catch {}
+    } else if (webRef.current?.injectJavaScript) {
+      try {
+        webRef.current.injectJavaScript(
+          `(function(){try{window.onHostMsg && window.onHostMsg(${JSON.stringify(payload)});}catch(_){}})();true;`
+        );
+      } catch {}
+    }
+  };
+
+  const cycleSeed = () => {
+    const next = (seedIdx + 1) % SEED_PRESETS.length;
+    const val = SEED_PRESETS[next];
+    setSeedIdx(next);
+    setCustomSeed(val);
+    pushSeed(val);
+    AsyncStorage.setItem("sigil_seed_pin", val).catch(() => {});
+  };
+
+  // Push the saved/default seed once the shader boots.
+  useEffect(() => {
+    if (!hash) return;
+    const t = setTimeout(() => pushSeed(customSeed), 600);
+    return () => clearTimeout(t);
+  }, [hash, customSeed]);
 
   // ── Load user hash + init evolution core ────────────────────────────
   useEffect(() => {
@@ -481,9 +547,11 @@ export default function SigilField() {
           >
             <Text style={styles.backText}>← core</Text>
           </TouchableOpacity>
-          <Text style={styles.label}>
-            ⊕ FIELD · gl · seed {hash.slice(0, 4)}
-          </Text>
+          <TouchableOpacity onPress={cycleSeed} testID="seed-chip">
+            <Text style={styles.label}>
+              ⊕ FIELD · gl · seed {customSeed}
+            </Text>
+          </TouchableOpacity>
           <Text style={styles.genLabel} testID="sigil-gen">
             gen {gen} · s {score.toFixed(2)}
           </Text>
