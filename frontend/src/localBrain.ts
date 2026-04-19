@@ -199,14 +199,29 @@ const CODE_POOL: string[] = [
 ];
 
 function codeAnswer(t: string): string | null {
-  // Only fire on UNMISTAKABLE code signals. No English-word triggers.
-  //   - triple-backtick fences (actual code block)
-  //   - explicit "traceback" / "stack trace" keywords
-  //   - a line starting with "Error:" / "TypeError:" style prefixes
+  // Fires ONLY on unmistakable, structurally-confirmed code signals.
+  //   - triple-backtick fences (actual code block markup)
+  //   - "Traceback" immediately followed by frames (indented File "..." lines)
+  //   - a typed Python/JS error (TypeError/ValueError/...) with a colon +
+  //     message — but NOT a bare "Error:" (which starts English sentences)
   //   - a real function definition  "def foo(" or "function foo("
   //   - a real class definition     "class Foo:" or "class Foo {"
-  const strong =
-    /```|\btraceback\b|\bstack\s*trace\b|(^|\n)\s*(?:type|value|syntax|reference|runtime)?error:|\b(?:def|function)\s+[A-Za-z_]\w*\s*\(|\bclass\s+[A-Z]\w*\s*[:{]/i;
+  const strong = new RegExp(
+    [
+      "```",
+      // traceback + at least one indented frame line on a following line
+      "(?:^|\\n)\\s*Traceback[\\s\\S]*?\\n\\s{2,}(?:File\\s+\\\"|at\\s)",
+      // typed errors (Type/Value/Syntax/Reference/Runtime/Range/Name/IO/Key/Index) followed by ":"
+      "\\b(?:Type|Value|Syntax|Reference|Runtime|Range|Name|IO|Key|Index)Error:",
+      // JS function/def definitions: keyword + identifier + open-paren
+      "\\b(?:def|function)\\s+[A-Za-z_]\\w*\\s*\\(",
+      // class definition: "class Foo:" (py) or "class Foo {" (js/ts)
+      "\\bclass\\s+[A-Z]\\w*\\s*[:{]",
+      // file + line ref that only ever appears in traces: File "foo.py", line 17
+      "File\\s+\\\"[^\\\"\\n]+\\\",\\s*line\\s+\\d+",
+    ].join("|"),
+    "i"
+  );
   if (!strong.test(t)) return null;
   return pick(CODE_POOL, "code");
 }
