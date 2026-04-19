@@ -2426,8 +2426,7 @@ function LuminaCore() {
               </View>
               <Text style={styles.title}>CORE</Text>
             </View>
-            {/* 🧬 SIGNATURE CORE — this app belongs to Gabriel. The string
-                is also embedded in the encrypted vault header on first boot. */}
+            {/* 🧬 SIGNATURE CORE — under the title, same flex column. */}
             <Text style={styles.signatureCore} testID="signature-core">
               Ω SOROHAN CORE ∞
             </Text>
@@ -2478,12 +2477,20 @@ function LuminaCore() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              onPress={() => router.push("/wish")}
+              style={styles.iconBtn}
+              testID="wish-nav-btn"
+            >
+              <Text style={styles.icon}>🔮</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               onPress={() => setShowModal(true)}
               style={[styles.premiumBtn, premium && styles.premiumBtnActive]}
               testID="deep-signal-btn"
             >
               <Text style={[styles.premium, premium && styles.premiumActive]}>
-                {premium ? "🔓 ACTIVE" : "⚡ Deep Signal"}
+                {premium ? "🔓" : "⚡ Deep"}
               </Text>
             </TouchableOpacity>
           </View>

@@ -4,6 +4,7 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import re
+import json
 import hashlib
 import logging
 from pathlib import Path
@@ -717,6 +718,95 @@ async def get_persona(session_id: str):
     if not row:
         return {"ok": True, "exists": False}
     return {"ok": True, "exists": True, **row}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🔮 WISH GENERATOR — structured intention engine.
+#   Turns raw desire into: { sigil_seed, action_steps[], affirmation }
+#   Uses the LLM to decompose the intention; falls back to a deterministic
+#   template when the cloud is unavailable so the feature always works.
+# ═══════════════════════════════════════════════════════════════════════════
+
+class WishRequest(BaseModel):
+    session_id: str
+    intention: str
+
+WISH_SYSTEM = """You are Lumina in WISH MODE. The user names a desire. You turn it into three things:
+
+1. sigil_seed — 3 to 6 short words that capture the essence of the intention. No punctuation. Lowercase. This will be fed to a deterministic sigil renderer.
+2. action_steps — exactly 3 concrete, specific, real-world actions the user can take in the next 7 days. Each step is one short sentence, starts with a verb, no preamble.
+3. affirmation — one sentence, present tense, first person ("I am...", "I have...", "I move..."), no mysticism, under 14 words.
+
+Output MUST be valid JSON with exactly these three keys. No markdown, no commentary, just the JSON object.
+"""
+
+
+def _wish_fallback(intention: str) -> dict:
+    """Deterministic offline fallback — always valid, always usable."""
+    words = [w for w in re.sub(r"[^\w\s]", "", intention.lower()).split() if len(w) > 2]
+    seed_words = words[:5] if words else ["light", "steady", "now"]
+    return {
+        "sigil_seed": " ".join(seed_words),
+        "action_steps": [
+            "Write the first sentence of what you want, by hand, tonight.",
+            "Name one person you will tell this week. Do not explain — just tell them.",
+            "Do the smallest possible version of the thing tomorrow, before 10am.",
+        ],
+        "affirmation": "I move toward what I named, one honest step at a time.",
+        "source": "fallback",
+    }
+
+
+@api_router.post("/lumina/wish")
+async def lumina_wish(req: WishRequest):
+    """Turn an intention into {sigil_seed, action_steps[], affirmation}."""
+    intention = (req.intention or "").strip()
+    if not intention:
+        raise HTTPException(status_code=400, detail="intention is required")
+
+    # Try the LLM first (gpt-5.1 via the creative brain route).
+    try:
+        from litellm import acompletion
+        import asyncio
+        proxy_url = get_integration_proxy_url()
+        params = {
+            "model": "gpt-5.1",
+            "messages": [
+                {"role": "system", "content": WISH_SYSTEM},
+                {"role": "user", "content": intention},
+            ],
+            "response_format": {"type": "json_object"},
+            "temperature": 1,
+            "api_key": EMERGENT_LLM_KEY,
+            "api_base": (proxy_url + "/llm") if proxy_url else None,
+            "custom_llm_provider": "openai",
+            "timeout": 15,
+        }
+        params = {k: v for k, v in params.items() if v is not None}
+        # Hard wall-clock deadline — if upstream is slow, give up and template.
+        resp = await asyncio.wait_for(acompletion(**params), timeout=15.0)
+        raw = resp["choices"][0]["message"]["content"] or "{}"
+        data = json.loads(raw)
+
+        # Validate shape; fall back if the model misbehaved.
+        steps = data.get("action_steps") or []
+        if (
+            isinstance(data.get("sigil_seed"), str)
+            and isinstance(steps, list)
+            and len(steps) >= 1
+            and isinstance(data.get("affirmation"), str)
+        ):
+            return {
+                "sigil_seed": str(data["sigil_seed"]).strip().lower(),
+                "action_steps": [str(s).strip() for s in steps[:5]],
+                "affirmation": str(data["affirmation"]).strip(),
+                "source": "lumina",
+            }
+    except Exception as e:
+        logger.info(f"Wish LLM path failed, using fallback: {e}")
+
+    return _wish_fallback(intention)
+
 
 
 # ═══════════════════════════════════════════════════════════════════════════

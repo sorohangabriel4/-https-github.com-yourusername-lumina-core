@@ -46,7 +46,12 @@ function safeMath(expr: string): number | null {
 function extractMathFromText(t: string): number | null {
   const m = t.match(/[-+]?\d[\d\s.,+\-*/×÷^()]+\d/);
   if (!m) return null;
-  return safeMath(m[0]);
+  // Require an actual BINARY operator — otherwise a lone number like
+  // "-2026" would be echoed back, which feels like a bug, not a brain.
+  const expr = m[0];
+  const hasOp = /(?:^|[\d\s)])[+\-*/×÷^](?:[\d\s(])/.test(expr);
+  if (!hasOp) return null;
+  return safeMath(expr);
 }
 
 // ───────────────────────────────────────────────────────────────────────
