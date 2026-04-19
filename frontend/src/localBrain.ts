@@ -199,13 +199,14 @@ const CODE_POOL: string[] = [
 ];
 
 function codeAnswer(t: string): string | null {
-  // Tightened: require a real code signal, not common English words.
-  //   - triple-backtick fences
-  //   - lines ending in `;`
-  //   - function/def/class/import keyword
-  //   - arrow functions
-  //   - explicit "error:" / "traceback" prefixes
-  const strong = /```|(^|\n)[^\n]*;\s*$|\b(?:function|def|class|import|interface|return)\s|=>|traceback|stack\s*trace|(^|\n)\s*error:/i;
+  // Only fire on UNMISTAKABLE code signals. No English-word triggers.
+  //   - triple-backtick fences (actual code block)
+  //   - explicit "traceback" / "stack trace" keywords
+  //   - a line starting with "Error:" / "TypeError:" style prefixes
+  //   - a real function definition  "def foo(" or "function foo("
+  //   - a real class definition     "class Foo:" or "class Foo {"
+  const strong =
+    /```|\btraceback\b|\bstack\s*trace\b|(^|\n)\s*(?:type|value|syntax|reference|runtime)?error:|\b(?:def|function)\s+[A-Za-z_]\w*\s*\(|\bclass\s+[A-Z]\w*\s*[:{]/i;
   if (!strong.test(t)) return null;
   return pick(CODE_POOL, "code");
 }
