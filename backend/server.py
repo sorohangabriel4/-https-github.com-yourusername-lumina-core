@@ -412,7 +412,7 @@ async def lumina_chat(req: ChatRequest):
 # words as they arrive and TTS can start on the first complete sentence.
 # ═══════════════════════════════════════════════════════════════════════════
 
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response
 import asyncio as _asyncio
 
 
@@ -705,6 +705,27 @@ async def lumina_synthesize(req: SynthesizeRequest):
         "source_msg_count": len(rows),
         "updated_at": now_iso,
     }
+
+
+@api_router.get("/archive/list")
+async def archive_list():
+    """Return the index of merged creations (the Ω ARCHIVE)."""
+    idx = Path(__file__).parent / "static" / "creations" / "index.json"
+    if idx.exists():
+        import json as _json
+        return _json.loads(idx.read_text())
+    return {"pens": [], "count": 0}
+
+
+@api_router.get("/archive/pen/{pen_id}")
+async def archive_pen(pen_id: str):
+    """Serve a single archived pen HTML with inlined styles, ready to iframe."""
+    if not re.match(r"^pen_\d{2}$", pen_id):
+        raise HTTPException(status_code=400, detail="bad pen id")
+    path = Path(__file__).parent / "static" / "creations" / f"{pen_id}.html"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="not found")
+    return Response(content=path.read_text(), media_type="text/html")
 
 
 @api_router.get("/lumina/persona/{session_id}")

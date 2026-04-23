@@ -1,0 +1,132 @@
+<!DOCTYPE html><html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><style>@charset "utf-8";
+
+body { margin: 0px; background: black; color: rgb(0, 255, 225); font-family: monospace; }
+
+#chat { height: 80vh; overflow-y: auto; padding: 10px; }
+
+.msg { margin: 8px 0px; }
+
+.user { color: white; }
+
+.ai { color: rgb(0, 255, 225); }
+
+#controls { display: flex; border-top: 1px solid rgb(0, 255, 225); }
+
+input { flex: 1 1 0%; padding: 10px; background: black; color: rgb(0, 255, 225); border: none; }
+
+button { padding: 10px; background: rgb(0, 255, 225); border: none; cursor: pointer; }
+
+.mode { font-size: 12px; padding: 5px; text-align: center; border-bottom: 1px solid rgb(0, 255, 225); }</style><style>@charset "utf-8";
+
+body { margin: 0px; background: black; color: rgb(0, 255, 225); font-family: monospace; }
+
+#header { text-align: center; padding: 10px; border-bottom: 1px solid rgb(0, 255, 225); }
+
+#chat { height: 70vh; overflow-y: auto; padding: 10px; }
+
+.msg { margin: 6px 0px; }
+
+.user { color: white; }
+
+.ai { color: rgb(0, 255, 225); }
+
+#controls { display: flex; border-top: 1px solid rgb(0, 255, 225); }
+
+input { flex: 1 1 0%; padding: 10px; background: black; color: rgb(0, 255, 225); border: none; }
+
+button { padding: 10px; background: rgb(0, 255, 225); border: none; cursor: pointer; }
+
+#panel { display: flex; justify-content: space-around; border-top: 1px solid rgb(0, 255, 225); font-size: 12px; padding: 5px; }</style>
+  
+  
+
+    <link rel="apple-touch-icon" type="image/png" href="https://cpwebassets.codepen.io/assets/favicon/apple-touch-icon-5ae1a0698dcc2402e9712f7d01ed509a57814f994c660df9f7a952f3060705ee.png">
+
+    <meta name="apple-mobile-web-app-title" content="CodePen">
+
+    <link rel="icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/favicon-aec34940fbc1a6e787974dcd360f2c6b63348d4b1f4e06c77743096d55480f33.ico">
+
+    <link rel="mask-icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/logo-pin-b4b4269c16397ad2f0f7a01bcdf513a1994f4c94b8af2f191c09eb0d601762b1.svg" color="#111">
+
+
+
+  
+  
+
+  <title>Untitled</title>
+
+    <link rel="canonical" href="https://codepen.io/Sorohan-Gabriel/pen/PwGaJxv">
+  
+  
+  
+  
+
+  
+
+  
+  
+</head>
+
+<body translate="no">
+  
+
+
+
+<title>Ω AI 4.0</title>
+
+
+
+
+
+
+<div class="mode" id="mode">MODE: ORACLE</div>
+<div id="chat"></div>
+
+<div id="controls">
+<input id="input" placeholder="Speak or type...">
+<button>SEND</button>
+<button>🎤</button>
+<button>MODE</button>
+</div>
+
+
+
+
+
+
+
+
+
+<title>Ω MAX SYSTEM</title>
+
+
+
+
+
+
+<div id="header">Ω MAX • MULTI-AGENT SYSTEM</div>
+
+<div id="chat"></div>
+
+<div id="controls">
+<input id="input" placeholder="Enter command...">
+<button>SEND</button>
+<button>🎤</button>
+</div>
+
+<div id="panel">
+<div id="mode">MODE: AUTO</div>
+<div id="memorySize">MEMORY: 0</div>
+</div>
+
+
+
+
+
+  
+  
+  
+
+
+
+</body></html>

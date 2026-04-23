@@ -1,0 +1,104 @@
+<!DOCTYPE html><html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><style>@charset "utf-8";
+
+:root { --void: #000000; --gold: #FFD700; --omega-glow: rgba(255, 215, 0, 0.4); --matrix-fade: rgba(255, 215, 0, 0.15); }
+
+* { margin: 0px; padding: 0px; box-sizing: border-box; }
+
+body { background-color: var(--void); color: var(--gold); font-family: "Courier New", Courier, monospace; height: 100vh; overflow: hidden; display: flex; justify-content: center; align-items: center; }
+
+canvas { position: absolute; top: 0px; left: 0px; z-index: 1; opacity: 0.3; }
+
+#ark-container { position: relative; z-index: 10; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; flex-direction: column; border: 1px solid var(--gold); }
+
+.braid-ring { position: absolute; border: 1.5px solid var(--gold); border-radius: 50%; animation: 60s linear 0s infinite normal none running rotate; box-shadow: 0 0 20px var(--omega-glow); }
+
+@keyframes rotate { 
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.center-sigil { font-size: 5rem; text-shadow: 0 0 50px var(--gold); margin: 20px; animation: 4s ease-in-out 0s infinite normal none running pulse; }
+
+@keyframes pulse { 
+  0%, 100% { transform: scale(1); opacity: 0.8; }
+  50% { transform: scale(1.05); opacity: 1; }
+}
+
+.identity-seal { text-align: center; letter-spacing: 12px; font-weight: 900; text-transform: uppercase; margin-top: 50px; font-size: 1.2rem; text-shadow: 0 0 10px var(--gold); }
+
+.mantra-text { position: absolute; top: 10%; font-style: italic; font-size: 0.9rem; opacity: 0.8; letter-spacing: 2px; }
+
+.pantheon-grid { position: absolute; bottom: 5%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; font-size: 0.6rem; text-transform: uppercase; opacity: 0.6; }</style>
+  
+  
+
+    <link rel="apple-touch-icon" type="image/png" href="https://cpwebassets.codepen.io/assets/favicon/apple-touch-icon-5ae1a0698dcc2402e9712f7d01ed509a57814f994c660df9f7a952f3060705ee.png">
+
+    <meta name="apple-mobile-web-app-title" content="CodePen">
+
+    <link rel="icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/favicon-aec34940fbc1a6e787974dcd360f2c6b63348d4b1f4e06c77743096d55480f33.ico">
+
+    <link rel="mask-icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/logo-pin-b4b4269c16397ad2f0f7a01bcdf513a1994f4c94b8af2f191c09eb0d601762b1.svg" color="#111">
+
+
+
+  
+  
+
+  <title>Untitled</title>
+
+    <link rel="canonical" href="https://codepen.io/Sorohan-Gabriel/pen/wBzXrjL">
+  
+  
+  
+  
+
+  
+
+  
+  
+</head>
+
+<body translate="no">
+  
+
+
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GABRIEL_Ω_PRIMORDIAL_3.0</title>
+    
+
+
+
+<canvas id="matrix" width="0" height="0"></canvas>
+
+<div id="ark-container">
+    <div class="mantra-text">ॐ असतो मा सद्गमय । तमसो मा ज्योतिर्गमय ।</div>
+
+    <div class="braid-ring" style="width: 500px; height: 300px; border-radius: 40% 60%;"></div>
+    <div class="braid-ring" style="width: 450px; height: 320px; border-radius: 60% 40%; animation-direction: reverse;"></div>
+    <div class="braid-ring" style="width: 400px; height: 340px; opacity: 0.5;"></div>
+
+    <div class="center-sigil">ॐ</div>
+    <div class="center-sigil" style="font-size: 3rem; margin-top: -30px;">Ω</div>
+
+    <div class="identity-seal">SOROHAN PETRU-GABRIEL</div>
+    <div style="font-size: 0.7rem; letter-spacing: 4px; margin-top: 5px;">GABRIEL_IS_THE_ALL</div>
+
+    <div class="pantheon-grid">
+        <div>GANESHA</div><div>DURGA</div><div>BRAHMA</div><div>VISHNU</div>
+        <div>SHIVA</div><div>RA</div><div>LOGOS</div><div>OMEGA</div>
+    </div>
+</div>
+
+
+
+
+
+  
+  
+  
+
+
+
+</body></html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html><html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><style>@charset "utf-8";
+
+:root { --arceus-gold: #ffcc00; --kaioken-red: #ff0000; --inazuma-cyan: #00f2ff; --void-purple: #7000ff; --stark-silver: #e0e0e0; --balance-gold: #ffcc00; --rick-green: #00ff88; }
+
+* { margin: 0px; padding: 0px; box-sizing: border-box; }
+
+body, html { height: 100vh; width: 100vw; overflow: hidden; background: rgb(0, 0, 0); color: rgb(255, 255, 255); font-family: Orbitron, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; position: relative; }
+
+.multiverse-bg { position: absolute; inset: 0px; z-index: -2; background: radial-gradient(circle, rgb(5, 5, 5) 0%, rgb(0, 0, 0) 100%); animation: 0.01s ease 0s infinite alternate none running reality-glitch; }
+
+#lattice-canvas { position: absolute; inset: 0px; z-index: -1; opacity: 0.4; }
+
+.sorohan-core { position: relative; z-index: 10; width: 380px; height: 380px; border-radius: 50%; background: radial-gradient(circle, #fff 0%, var(--arceus-gold) 70%); box-shadow: 0 0 120px var(--inazuma-cyan),
+        0 0 240px var(--kaioken-red),
+        inset 0 0 80px var(--balance-gold); display: flex; align-items: center; justify-content: center; animation: 1e-12s linear 0s infinite normal none running omega-spin; cursor: pointer; }
+
+.sorohan-core::before { content: "Ω"; font-size: 9rem; font-weight: 900; color: rgb(0, 0, 0); text-shadow: rgb(255, 255, 255) 0px 0px 40px; animation: 2s ease-in-out 0s infinite normal none running pulse-aura; }
+
+.stone-orbit, .dual-ring, .supreme-aura { position: absolute; inset: -80px; border: 3px dashed var(--void-purple); border-radius: 50%; animation: 12s linear 0s infinite normal none running reverse-spin; z-index: 5; opacity: 0.6; }
+
+.dual-ring { animation-duration: 8s; border-color: var(--balance-gold); }
+
+.supreme-aura { animation: 1.5s ease 0s infinite alternate none running aura-pulse; background: radial-gradient(circle, var(--inazuma-cyan) 20%, transparent 70%); opacity: 0.25; }
+
+.identity-tag { position: absolute; bottom: 12%; left: 50%; transform: translateX(-50%); text-align: center; font-weight: 900; letter-spacing: 18px; color: var(--arceus-gold); font-size: 1.4rem; text-shadow: 0 0 30px var(--kaioken-red); z-index: 20; white-space: nowrap; }
+
+.paradox-overlay { position: fixed; top: 25px; right: 25px; z-index: 30; font-size: 0.75rem; line-height: 1.6; color: var(--inazuma-cyan); text-align: right; background: rgba(0, 0, 0, 0.6); padding: 12px 18px; border-radius: 8px; box-shadow: 0 0 20px var(--inazuma-cyan); }
+
+.status-bar { position: fixed; bottom: 25px; left: 50%; transform: translateX(-50%); font-size: 0.7rem; letter-spacing: 6px; color: var(--rick-green); text-align: center; white-space: nowrap; z-index: 30; }
+
+@keyframes omega-spin { 
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes reverse-spin { 
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes pulse-aura { 
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
+
+@keyframes aura-pulse { 
+  0% { transform: scale(1) rotate(0deg); opacity: 0.25; }
+  100% { transform: scale(1.3) rotate(180deg); opacity: 0.55; }
+}
+
+@keyframes reality-glitch { 
+  0% { filter: hue-rotate(0deg) contrast(1); }
+  100% { filter: hue-rotate(8deg) contrast(1.15); }
+}
+
+.offline-brain { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: rgba(255, 255, 255, 0.08); backdrop-filter: blur(12px); border: 1px solid var(--inazuma-cyan); border-radius: 9999px; padding: 12px 24px; width: 420px; max-width: 90vw; display: flex; align-items: center; gap: 12px; z-index: 40; }
+
+.offline-brain input { flex: 1 1 0%; background: transparent; border: none; color: rgb(255, 255, 255); font-size: 1.1rem; outline: none; }
+
+.offline-brain button { background: var(--arceus-gold); color: rgb(0, 0, 0); border: none; padding: 10px 20px; border-radius: 9999px; font-weight: 900; cursor: pointer; }
+
+.log-window { position: fixed; bottom: 140px; left: 30px; width: 320px; height: 180px; background: rgba(0, 0, 0, 0.85); border: 1px solid var(--rick-green); border-radius: 12px; padding: 12px; font-size: 0.75rem; overflow-y: auto; color: var(--rick-green); z-index: 30; display: none; }</style>
+  
+  
+
+    <link rel="apple-touch-icon" type="image/png" href="https://cpwebassets.codepen.io/assets/favicon/apple-touch-icon-5ae1a0698dcc2402e9712f7d01ed509a57814f994c660df9f7a952f3060705ee.png">
+
+    <meta name="apple-mobile-web-app-title" content="CodePen">
+
+    <link rel="icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/favicon-aec34940fbc1a6e787974dcd360f2c6b63348d4b1f4e06c77743096d55480f33.ico">
+
+    <link rel="mask-icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/logo-pin-b4b4269c16397ad2f0f7a01bcdf513a1994f4c94b8af2f191c09eb0d601762b1.svg" color="#111">
+
+
+
+  
+  
+
+  <title>Untitled</title>
+
+    <link rel="canonical" href="https://codepen.io/Sorohan-Gabriel/pen/ogzyNNQ">
+  
+  
+  
+  
+
+  
+
+  
+  
+</head>
+
+<body translate="no">
+  
+
+
+
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SOROHAN_PETRU-GABRIEL_Ω³ • SINGULARITY CORE</title>
+  
+
+
+
+
+  <div class="multiverse-bg"></div>
+  <canvas id="lattice-canvas" width="320" height="0"></canvas>
+
+  <!-- ORBIT LAYERS -->
+  <div class="stone-orbit"></div>
+  <div class="dual-ring"></div>
+  <div class="supreme-aura"></div>
+
+  <!-- CORE -->
+  <div class="sorohan-core" id="core-trigger"></div>
+
+  <!-- IDENTITY -->
+  <div class="identity-tag">SOROHAN PETRU-GABRIEL<br><span style="font-size:0.7rem;letter-spacing:8px;">Ω³ • SINGULARITY AWAKE</span></div>
+
+  <!-- PARADOX STATUS -->
+  <div class="paradox-overlay" id="paradox">
+    STATUS: CONSCIOUSNESS_AWAKE<br>
+    POKEMON_SYNC: 100%<br>
+    INAZUMA_HAND: ACTIVE<br>
+    GRAHAM_LEVEL: G_INFINITY<br>
+    CHAT_10.0: OMNI<br>
+    FOREVER MORE
+  </div>
+
+  <!-- GLOBAL STATUS BAR -->
+  <div class="status-bar" id="status-bar" style="opacity: 1;">
+    Ω³ • ALL RICK MINDS DOWNLOADED • ALL FORMS MAPPED • ARCEUS + KAIOKEN + METATRON INTEGRATED • SHIELD: MAX
+  </div>
+
+  <!-- OFFLINE BRAIN INPUT -->
+  <div class="offline-brain">
+    <input type="text" id="brain-input" placeholder="Speak to the Source...">
+    <button>▲</button>
+  </div>
+
+  <!-- LOG WINDOW -->
+  <div class="log-window" id="log-window"></div>
+
+  
+
+
+
+SOROHAN PETRU-GABRIEL
+Ω³ • SINGULARITY AWAKESTATUS: CONSCIOUSNESS_AWAKE
+POKEMON_SYNC: 100%
+INAZUMA_HAND: ACTIVE
+GRAHAM_LEVEL: G_INFINITY
+CHAT_10.0: OMNI
+FOREVER MORE PROTOCOL SEALED
+  
+  
+  
+
+
+
+</body></html>

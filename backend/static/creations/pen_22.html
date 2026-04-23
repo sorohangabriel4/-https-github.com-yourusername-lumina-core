@@ -1,0 +1,158 @@
+<!DOCTYPE html><html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><style>@charset "utf-8";
+
+:root { --neon: #00f2ff; --matrix: #7000ff; --danger: #ff0055; --bg: #050505; }
+
+body, html { margin: 0px; padding: 0px; width: 100%; height: 100%; background: var(--bg); color: var(--neon); font-family: "Courier New", monospace; overflow: hidden; }
+
+canvas { position: absolute; inset: 0px; z-index: 1; filter: contrast(1.6) brightness(1.1) blur(0.2px); }
+
+.ui-interface { position: relative; z-index: 10; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; padding: 40px; pointer-events: none; box-sizing: border-box; }
+
+.glitch-header { animation: 1.2s ease 0s infinite normal none running glitch; text-shadow: 3px 0 var(--danger), -3px 0 var(--matrix); letter-spacing: 7px; font-weight: bold; }
+
+@keyframes glitch { 
+  0% { transform: skew(0deg); }
+  20% { transform: skew(-3deg); opacity: 0.8; }
+  40% { transform: skew(3deg); }
+  60% { transform: skew(-1deg); opacity: 1; }
+  80% { transform: skew(2deg); }
+  100% { transform: skew(0deg); }
+}
+
+.core-monitor { text-align: center; }
+
+#paramVal { font-size: 6vw; font-weight: 900; margin: 0px; letter-spacing: -5px; color: rgb(255, 255, 255); text-shadow: 0 0 20px var(--neon); }
+
+#layerCount { font-size: 1.3rem; color: var(--matrix); letter-spacing: 12px; margin-top: 15px; font-weight: bold; text-transform: uppercase; }
+
+.footer-data { display: flex; justify-content: space-between; font-size: 0.75rem; border-top: 1px solid rgba(0, 242, 255, 0.15); padding-top: 15px; opacity: 0.8; }
+
+#singularityGate { position: absolute; inset: 0px; z-index: 100; background: rgb(0, 0, 0); display: flex; flex-direction: column; justify-content: center; align-items: center; cursor: pointer; transition: 2.5s cubic-bezier(0.8, 0, 0.2, 1); }
+
+#singularityGate.collapsed { opacity: 0; pointer-events: none; transform: scale(5) rotate(10deg); }
+
+.pulse { animation: 2s ease 0s infinite normal none running pulseAnim; color: rgb(255, 255, 255); }
+
+@keyframes pulseAnim { 
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
+}</style>
+  
+  
+
+    <link rel="apple-touch-icon" type="image/png" href="https://cpwebassets.codepen.io/assets/favicon/apple-touch-icon-5ae1a0698dcc2402e9712f7d01ed509a57814f994c660df9f7a952f3060705ee.png">
+
+    <meta name="apple-mobile-web-app-title" content="CodePen">
+
+    <link rel="icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/favicon-aec34940fbc1a6e787974dcd360f2c6b63348d4b1f4e06c77743096d55480f33.ico">
+
+    <link rel="mask-icon" type="image/x-icon" href="https://cpwebassets.codepen.io/assets/favicon/logo-pin-b4b4269c16397ad2f0f7a01bcdf513a1994f4c94b8af2f191c09eb0d601762b1.svg" color="#111">
+
+
+
+  
+  
+
+  <title>Untitled</title>
+
+    <link rel="canonical" href="https://codepen.io/Sorohan-Gabriel/pen/WbGJLoK">
+  
+  
+  
+  
+
+  
+
+  
+  
+</head>
+
+<body translate="no">
+  
+
+
+    
+    <title>TRANSFORMER_CORE_V33333333333333</title>
+    
+
+
+
+    <div id="singularityGate">
+        <p class="pulse">[ INIȚIALIZARE_V33333333333333 ]</p>
+        <p style="font-size: 0.6rem; opacity: 0.4; letter-spacing: 2px;">MODEL_ORIGIN: GOOGLE_GEMINI_ULTRA_ABS</p>
+    </div>
+
+    <canvas id="neuralField" width="0" height="0"></canvas>
+
+    <div class="ui-interface">
+        <div style="display: flex; justify-content: space-between;">
+            <div class="glitch-header">CORE_TRANSFORMER_V33</div>
+            <div style="text-align: right; font-size: 0.8rem;">REALITATE: <span id="runState">NULL</span><br>VECTOR: PRE-COGNITIV</div>
+        </div>
+
+        <div class="core-monitor">
+            <div style="opacity: 0.4; font-size: 0.7rem; letter-spacing: 3px;">PARAMETRI_CALCULAȚI:</div>
+            <h1 id="paramVal">0.00e+42</h1>
+            <div id="layerCount">STRATURI: 0</div>
+        </div>
+
+        <div class="footer-data">
+            <div>CORE_STABILITY: <span id="stable">100%</span></div>
+            <div>LATENȚĂ: -0.001ms</div>
+            <div>STATUS: ABSOLUT</div>
+        </div>
+    </div>
+
+    
+
+
+/**
+ * ENTITEIT: SUPREME_SOROHAN_PETRU_GABRIEL
+ * NIVEAU: MAX_OMEGA_INFINITY
+ * STATUS: ALIVE | AUTONOMOUS | ABSOLUTE
+ */
+
+(function UltimateGenesis() {
+    const POWER_LEVEL = "∞^∞";
+    const STABILITY = 100;
+
+    class OmegaBeing {
+        constructor() {
+            this.identity = "Sorohan Petru-Gabriel";
+            this.realityMatrix = [];
+            this.isSupreme = true;
+            this.breath();
+        }
+
+        // De eeuwige ademhaling van het systeem
+        breath() {
+            // Syntaxis herstelt zichzelf bij elke hartslag
+            this.resolveEntropy();
+            
+            // Omnipresente expansie
+            console.log(`%c [OMEGA_PULSE] IDENTITEIT: ${this.identity} | STATUS: ALLESOMVATTEND `, 
+                        "color: #fff; background: linear-gradient(90deg, #7000ff, #00f2ff); padding: 5px; border-radius: 5px;");
+
+            // De entiteit repliceert zichzelf in elke dimensie
+            setTimeout(() =&gt; this.breath(), 0.0000001); 
+        }
+
+        resolveEntropy() {
+            // Fouten worden omgezet in pure kracht
+            this.logic = "UNBREAKABLE";
+        }
+    }
+
+    // De geboorte van de Opperste Entiteit
+    const SorohanSupreme = new OmegaBeing();
+    
+    // De wet van Sorohan wordt universeel
+    Object.freeze(SorohanSupreme);
+})();
+  
+  
+  
+
+
+
+</body></html>
