@@ -2426,8 +2426,8 @@ function LuminaCore() {
               </View>
               <Text style={styles.title}>CORE</Text>
             </View>
-            {/* 🧬 SIGNATURE CORE — under the title, same flex column. */}
-            <Text style={styles.signatureCore} testID="signature-core">
+            {/* Signature moved out of header to keep nav icons readable */}
+            <Text style={styles.signatureCoreHidden} testID="signature-core" numberOfLines={1}>
               Ω SOROHAN CORE ∞
             </Text>
           </View>
@@ -2556,6 +2556,7 @@ function LuminaCore() {
                   met you · {firstSight.metOnDisplay}
                 </Text>
               ) : null}
+              <Text style={styles.signatureCoreFooter}>Ω SOROHAN CORE ∞</Text>
             </View>
           )}
 
@@ -2892,6 +2893,22 @@ const styles = StyleSheet.create({
     letterSpacing: 3,
     color: "rgba(0, 229, 255, 0.45)",
     marginTop: 2,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  // Kept invisible in header but queryable by testID so biometric/vault logic
+  // that needs the signature keeps working. Visible variant rendered at the
+  // bottom of the empty state.
+  signatureCoreHidden: {
+    height: 0,
+    overflow: "hidden",
+    fontSize: 0,
+  },
+  signatureCoreFooter: {
+    textAlign: "center",
+    color: "rgba(0, 229, 255, 0.32)",
+    fontSize: 9,
+    letterSpacing: 5,
+    marginTop: 18,
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   // 🔥 Infinity Mode — full-screen overlay, gesture-only
