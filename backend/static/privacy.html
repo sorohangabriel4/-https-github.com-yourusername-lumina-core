@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lumina · Privacy Policy</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body { background:#000; color:#e7ffff; font-family:ui-monospace,Menlo,monospace; max-width:680px; margin:0 auto; padding:40px 24px 80px; line-height:1.55; }
+  h1 { color:#00ffff; letter-spacing:6px; font-size:20px; margin-bottom:0; }
+  h2 { color:#00ffff; letter-spacing:3px; font-size:13px; margin-top:36px; }
+  small { color:rgba(0,255,255,0.5); letter-spacing:2px; }
+  p, li { font-size:14px; }
+  a { color:#00ffff; }
+  hr { border:0; border-top:1px solid rgba(0,255,255,0.2); margin:28px 0; }
+  code { color:#00ffff; background:rgba(0,255,255,0.06); padding:2px 6px; border-radius:4px; }
+</style>
+</head>
+<body>
+
+<h1>LUMINA · PRIVACY POLICY</h1>
+<small>Ω SOROHAN CORE ∞ · effective 2026</small>
+
+<hr>
+
+<h2>· TL;DR</h2>
+<p>Lumina is a private AI companion. Your data lives on your device, encrypted with AES-256-GCM, and the encryption key is stored in the hardware secure enclave. The only thing that leaves your phone is the current message text sent to the AI provider so they can respond — and a rotating anonymous session id that changes every time you open the app. There are no ads, no trackers, no analytics, no data sale.</p>
+
+<h2>· WHAT WE STORE ON YOUR DEVICE</h2>
+<ul>
+  <li><b>Chat history</b> — encrypted (AES-256-GCM) at rest. Key is in the Keychain (iOS) / Keystore (Android).</li>
+  <li><b>Your name</b> (if you tell Lumina) — encrypted.</li>
+  <li><b>Behavioral memory blob</b> — small JSON that helps Lumina stay consistent — encrypted.</li>
+  <li><b>Biometric gate</b> — Face ID / Touch ID / fingerprint is used to unlock the app. We never see or store your biometric data; only the OS does.</li>
+</ul>
+
+<h2>· WHAT LEAVES YOUR DEVICE</h2>
+<ul>
+  <li><b>The message you type</b> — sent to the AI provider (OpenAI / Google Gemini via the Emergent proxy) so a reply can be generated.</li>
+  <li><b>A rotating anonymous session id</b> — generated fresh on every cold start. Cannot be linked across sessions.</li>
+</ul>
+
+<h2>· WHAT WE DO NOT COLLECT</h2>
+<ul>
+  <li>No location. No contacts. No photos. No advertising id. No third-party analytics.</li>
+  <li>No sale or sharing of personal data with anyone. Ever.</li>
+</ul>
+
+<h2>· THIRD PARTIES</h2>
+<p>When you send a message, the request transits through:</p>
+<ul>
+  <li><b>Emergent proxy</b> — routes to the AI provider. See <a href="https://app.emergent.sh">Emergent</a>.</li>
+  <li><b>OpenAI</b> / <b>Google Gemini</b> — generate the actual response. See their respective privacy policies.</li>
+</ul>
+<p>We keep minimal request/response logs for operational reliability (rate limits, error triage). These logs are rotated and never joined to any device-stable identifier.</p>
+
+<h2>· YOUR CONTROLS</h2>
+<ul>
+  <li><b>Forget me now</b> — the 🕊 button in the app wipes the Keychain master key and clears local storage. All encrypted blobs become mathematical noise. Irrecoverable.</li>
+  <li><b>Auto-wipe on failed unlock</b> — after five failed biometric attempts, the master key is destroyed automatically.</li>
+  <li><b>Screen capture block</b> — the app prevents screenshots on Android and dims on iOS when backgrounded.</li>
+  <li><b>Uninstall</b> — removes every byte of app data on native. Nothing persists.</li>
+</ul>
+
+<h2>· CHILDREN</h2>
+<p>Lumina is intended for adults. It is not directed at children under 13.</p>
+
+<h2>· CHANGES</h2>
+<p>If this policy changes, the new version will be posted at this URL and the effective date updated.</p>
+
+<h2>· CONTACT</h2>
+<p>Owner: Sorohan Gabriel · <code>Ω SOROHAN CORE ∞</code></p>
+
+</body>
+</html>

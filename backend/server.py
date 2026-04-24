@@ -707,6 +707,15 @@ async def lumina_synthesize(req: SynthesizeRequest):
     }
 
 
+@api_router.get("/privacy")
+async def privacy_policy():
+    """Public privacy policy — required by Google Play & App Store."""
+    path = Path(__file__).parent / "static" / "privacy.html"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="privacy policy missing")
+    return Response(content=path.read_text(), media_type="text/html")
+
+
 @api_router.get("/archive/list")
 async def archive_list():
     """Return the index of merged creations (the Ω ARCHIVE)."""
