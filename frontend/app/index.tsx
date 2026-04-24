@@ -2432,7 +2432,13 @@ function LuminaCore() {
             </Text>
           </View>
 
-          <View style={styles.headerRight}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.headerRight}
+            style={styles.headerRightScroll}
+            keyboardShouldPersistTaps="handled"
+          >
             <TouchableOpacity
               onPress={() => router.push("/sigil")}
               style={styles.iconBtn}
@@ -2493,6 +2499,14 @@ function LuminaCore() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              onPress={() => router.push("/isa")}
+              style={styles.iconBtn}
+              testID="isa-nav-btn"
+            >
+              <Text style={styles.icon}>£</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               onPress={() => setShowModal(true)}
               style={[styles.premiumBtn, premium && styles.premiumBtnActive]}
               testID="deep-signal-btn"
@@ -2501,7 +2515,7 @@ function LuminaCore() {
                 {premium ? "🔓" : "⚡ Deep"}
               </Text>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
         </View>
 
         <View style={styles.divider} />
@@ -2975,6 +2989,7 @@ const styles = StyleSheet.create({
   },
 
   headerRight: { flexDirection: "row", alignItems: "center" },
+  headerRightScroll: { flexGrow: 0, flexShrink: 1, maxWidth: "55%" },
   iconBtn: { paddingHorizontal: 8, paddingVertical: 4 },
   icon: { color: CYAN, fontSize: 16 },
 

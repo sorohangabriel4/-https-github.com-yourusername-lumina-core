@@ -219,3 +219,32 @@ agent_communication:
     message: "Replaced fake word-chunking with real litellm streaming. Test: POST /api/lumina/chat/stream with a sample message, verify SSE events include 'meta', multiple 'chunk' events arriving progressively (not all at once at the end), and a 'done' event. All 5 intents now route to openai/gpt-5.1. Emergent LiteLLM proxy config used: api_base = get_integration_proxy_url() + '/llm', custom_llm_provider='openai', api_key=EMERGENT_LLM_KEY. Fallback path uses LlmChat if streaming fails."
   - agent: "testing"
     message: "Streaming endpoint TESTED. SSE envelope + model routing + done event are all CORRECT: 200, text/event-stream, meta.model='openai/gpt-5.1' for every intent (creative/math/fast/code), replies coherent, done fires. CRITICAL ISSUE: chunks are NOT progressive. On localhost:8001 (ingress bypassed) the math prompt produced 189 chunks inside a 83ms window after a 1437ms idle wait — this is upstream buffering, not per-token streaming. Every test case showed spread<100ms and max inter-chunk gap<7ms. Bug is upstream of event_stream() (Emergent LiteLLM proxy or litellm client buffering), not in the FastAPI handler. Please WEBSEARCH: 'litellm acompletion stream=True emergent proxy gpt-5.1 buffered chunks' and 'litellm custom_llm_provider openai api_base passthrough SSE'. Full metrics + concatenated replies captured in status_history. Test script at /app/backend_test.py (re-run with EXPO_PUBLIC_BACKEND_URL=http://localhost:8001 to reproduce)."
+
+
+# ────────────────────────────────────────────────────────────────
+# SESSION · ISA TRACKER (Investment Projection Widget)
+# ────────────────────────────────────────────────────────────────
+
+frontend:
+  - task: "ISA Investment Tracker (/isa route)"
+    implemented: true
+    working: true
+    file: "frontend/app/isa.tsx + frontend/src/components/ProjectionChart.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "New /isa route: compound growth calculator with SVG area chart (gradient fill + dashed contributed line). Editable inputs (startBalance, monthly, growth%, horizon years) with +/- steppers and tap-to-type. Persisted via AES-256-GCM secureVault + AsyncStorage. Hero shows projected pot, contributed, gains, multiple. UK £20k ISA cap meter. Year-by-year table. Verified via screenshot tool: £250/mo @7% over 20yrs → £130,232 projected, £70,232 gains. Increment to £400/mo correctly recalculated to £208,371. Nav entry added to main header (£ icon). Header wrapped in horizontal ScrollView to prevent icon crowding on mobile."
+
+test_plan:
+  current_focus:
+    - "ISA Investment Tracker (/isa route)"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "low"
+
+agent_communication:
+  - agent: "main"
+    message: "Built ISA projection widget. Self-contained /isa route with SVG chart (no chart lib dependency), editable inputs, encrypted persistence, and a UK ISA cap meter. Home header nav now horizontally scrollable to accommodate 8 icons. No backend changes — purely client-side math. Web screenshot validated calculations and UI. Ready for user verification on device."
