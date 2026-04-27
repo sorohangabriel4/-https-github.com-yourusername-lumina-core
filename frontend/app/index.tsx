@@ -2507,6 +2507,14 @@ function LuminaCore() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              onPress={() => router.push("/crypto")}
+              style={styles.iconBtn}
+              testID="crypto-nav-btn"
+            >
+              <Text style={styles.icon}>₿</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               onPress={() => setShowModal(true)}
               style={[styles.premiumBtn, premium && styles.premiumBtnActive]}
               testID="deep-signal-btn"

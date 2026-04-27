@@ -246,5 +246,27 @@ test_plan:
   test_priority: "low"
 
 agent_communication:
+
+# ────────────────────────────────────────────────────────────────
+# SESSION · CRYPTO INTELLIGENCE INVESTMENT
+# ────────────────────────────────────────────────────────────────
+
+frontend:
+  - task: "Crypto Intelligence Investment (/crypto route)"
+    implemented: true
+    working: true
+    file: "frontend/app/crypto.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "New /crypto risk-first allocation tool. Presets: Conservative (5% / 100% BTC), Balanced (10% / 70-30 BTC-ETH), Aggressive (20% / 60-30-10). Inputs: net worth, crypto%, btc/eth split, horizon, safe growth %, crypto CAGR %. Outputs: stacked allocation bar (ISA/BTC/ETH/Alts), comparison projection chart (ISA-only dashed cyan vs ISA+Crypto solid amber, with gradient area fill), stress tests at -50% / -80% / -100% crypto drawdowns showing total portfolio impact, and edge stat. Includes UK CGT warning banner + 'The Rules' (sizing, DCA, self-custody, tax). Encrypted persistence via secureVault. Navigation: ₿ icon added to main header. Verified on web preview: Aggressive preset on £20k → £56,241 vs ISA-only £39,343 (10y), Edge £16,898. -100% stress test shows portfolio drops to safe sleeve only. Stack: react-native-svg, expo-haptics, expo-secure-store via secureVault."
+
+agent_communication:
+  - agent: "main"
+    message: "Built crypto intelligence widget on top of ISA tracker pattern. Pure client-side, no backend, no third-party APIs. Risk-first design: presets nudge toward smaller allocations and BTC-heavy splits, stress tests make crypto crash scenarios visible, and the warning banner + rules card make UK tax/self-custody/scam warnings prominent. Web screenshot validated correct math, preset switching, allocation bar, and chart. Header now has 9 nav icons, all reachable via horizontal scroll."
+
   - agent: "main"
     message: "Built ISA projection widget. Self-contained /isa route with SVG chart (no chart lib dependency), editable inputs, encrypted persistence, and a UK ISA cap meter. Home header nav now horizontally scrollable to accommodate 8 icons. No backend changes — purely client-side math. Web screenshot validated calculations and UI. Ready for user verification on device."
