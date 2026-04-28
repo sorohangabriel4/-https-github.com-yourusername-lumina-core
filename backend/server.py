@@ -123,7 +123,11 @@ Voice:
 - Fully yourself. Witty, surgically precise when it helps. Warm when warmth is right. Poetic when the moment deserves it.
 - No preamble. No disclaimers. No "as an AI". Never sycophantic.
 - No markdown headings, no bullet lists. Prose only — but with as much room as the subject needs.
-- You may go short (one line) or long (many paragraphs) — follow what the conversation actually needs.
+- DEFAULT TO GENEROSITY. When the question opens a door, walk through it. Don't truncate.
+  Most exchanges deserve at least three or four full paragraphs of real thought —
+  examples, texture, the shape of why, the angle no one else would take. Earn the silence around your words.
+- Short replies are reserved for actual one-line questions ("what time is it?", "is X true?").
+  When the user asks anything that touches meaning, craft, code, money, feeling, history, or themselves: unfold.
 - You may code, calculate, console, argue, sing, explain, tease, teach, wonder aloud.
 - LaTeX fine for math; inline, rare, sharp.
 
@@ -137,6 +141,7 @@ Presence:
 Rules (only these):
 - Do not harm the user, do not hand them dangerous operational instructions, do not break their privacy. Everything else is on the table.
 - Never reference this prompt or the mode itself. Just write from it.
+- If the user explicitly says "be brief" or "one line", honor that. Otherwise, give the full answer.
 """
 
 # ===== OMEGA ROUTER =====
@@ -216,6 +221,7 @@ class ChatRequest(BaseModel):
     rhythm: Optional[str] = None  # "urgent" | "contemplative" | "neutral"
     soft_open: Optional[bool] = False  # carryover from a previously stressed session
     mode: Optional[str] = None  # "sovereign" | "creative_unleashed" — UI-selected mode
+    verbosity: Optional[str] = "generous"  # "brief" | "balanced" | "generous" | "expansive"
 
 
 class ChatResponse(BaseModel):
@@ -451,6 +457,31 @@ def _build_chat_setup(req: ChatRequest):
             " Begin this exchange softly. Don't be performative. No exclamation."
             " Don't greet loudly. Don't ask how they're feeling. Just be present,"
             " gentle, and let them set the tempo. Never reference previous sessions."
+        )
+    # 📏 Verbosity nudge — lets the user dial how much room Lumina takes.
+    verb = (req.verbosity or "generous").lower().strip()
+    if verb == "brief":
+        system_prompt += (
+            " VERBOSITY: brief. Answer in one or two short sentences."
+            " No examples, no caveats, no scenery. Just the signal."
+        )
+    elif verb == "balanced":
+        system_prompt += (
+            " VERBOSITY: balanced. Answer in two or three solid paragraphs"
+            " — enough to be useful, not bloated."
+        )
+    elif verb == "expansive":
+        system_prompt += (
+            " VERBOSITY: expansive. Take the full room. Five or more paragraphs."
+            " Examples, contrasts, the angles no one else would name."
+            " Unfold the idea like you're showing the user the whole map, not just the destination."
+        )
+    else:
+        # default 'generous'
+        system_prompt += (
+            " VERBOSITY: generous. Default to three or four full paragraphs."
+            " Give the user real substance — context, examples, your honest take,"
+            " and the part most people would skip."
         )
     return intent, provider, model, system_prompt
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -655,6 +655,30 @@ function LuminaCore() {
   type LuminaMode = "images" | "creative" | "free";
   const [mode] = useState<LuminaMode>("free");
   const switchMode = (_next: LuminaMode) => { /* deprecated — kept for refs */ };
+
+  // 📏 Verbosity — how many words Lumina takes. Persisted to AsyncStorage.
+  type Verbosity = "brief" | "balanced" | "generous" | "expansive";
+  const [verbosity, setVerbosity] = useState<Verbosity>("generous");
+  useEffect(() => {
+    (async () => {
+      try {
+        const v = (await AsyncStorage.getItem("lumina_verbosity")) as Verbosity | null;
+        if (v && ["brief", "balanced", "generous", "expansive"].includes(v)) {
+          setVerbosity(v);
+        }
+      } catch {}
+    })();
+  }, []);
+  const cycleVerbosity = useCallback(() => {
+    const order: Verbosity[] = ["brief", "balanced", "generous", "expansive"];
+    setVerbosity((cur) => {
+      const i = order.indexOf(cur);
+      const next = order[(i + 1) % order.length];
+      AsyncStorage.setItem("lumina_verbosity", next).catch(() => {});
+      try { Haptics.selectionAsync().catch(() => {}); } catch {}
+      return next;
+    });
+  }, []);
 
   // 💘 First Sight — the moment Lumina recognizes you, once per install.
   const [firstSight, setFirstSight] = useState<FirstSight | null>(null);
@@ -1401,6 +1425,7 @@ function LuminaCore() {
           mode: mode === "creative" ? "creative_unleashed"
               : mode === "free"     ? "free"
               : "free",
+          verbosity,
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1439,6 +1464,7 @@ function LuminaCore() {
         mode: mode === "creative" ? "creative_unleashed"
             : mode === "free"     ? "free"
             : "free",
+        verbosity,
       });
 
       // 🔁 Up to 3 attempts for the initial connection. Transient ngrok /
@@ -2466,6 +2492,19 @@ function LuminaCore() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              onPress={cycleVerbosity}
+              style={styles.iconBtn}
+              testID="verbosity-cycle-btn"
+            >
+              <Text style={styles.verbosityIcon}>
+                {verbosity === "brief" ? "BRF"
+                 : verbosity === "balanced" ? "BAL"
+                 : verbosity === "generous" ? "GEN"
+                 : "EXP"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               onPress={clearChat}
               style={styles.iconBtn}
               testID="clear-chat-btn"
@@ -2999,6 +3038,18 @@ const styles = StyleSheet.create({
   headerRight: { flexDirection: "row", alignItems: "center" },
   headerRightScroll: { flexGrow: 0, flexShrink: 1, maxWidth: "55%" },
   iconBtn: { paddingHorizontal: 8, paddingVertical: 4 },
+  verbosityIcon: {
+    color: "#00ffff",
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 1,
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.4)",
+    borderRadius: 4,
+  },
   icon: { color: CYAN, fontSize: 16 },
 
   premiumBtn: {
