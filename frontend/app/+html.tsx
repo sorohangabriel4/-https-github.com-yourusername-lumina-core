@@ -18,28 +18,40 @@ export default function Root({ children }: PropsWithChildren) {
           set `overflow: auto` on the body style below.
         */}
         <ScrollViewStyleReset />
-        {/* 🩹 Polyfill for Safari/iOS web — @jamsch/expo-speech-recognition's
-            web shim accesses webkitSpeechGrammarList at module-load time.
-            Safari doesn't expose that global, which throws before React mounts.
-            Stub the missing globals so the import succeeds; the package still
-            works correctly on native (this only runs in the web build). */}
+        {/* 🩹 Polyfill for Safari/iOS/desktop web — @jamsch/expo-speech-recognition's
+            web shim accesses many Web Speech API globals at module-load time.
+            Browsers without that API (Safari, in-app webviews) crash before React
+            mounts. Stub every constructor the package references; the package
+            still works correctly on native devices. */}
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){
               try {
                 var g = (typeof globalThis !== 'undefined') ? globalThis : window;
-                if (typeof g.webkitSpeechGrammarList === 'undefined') {
-                  g.webkitSpeechGrammarList = function(){ this.length = 0; };
+                function stub(name) {
+                  if (typeof g[name] === 'undefined') {
+                    var F = function(){ this.length = 0; };
+                    F.prototype = Object.create(null);
+                    g[name] = F;
+                  }
                 }
-                if (typeof g.SpeechGrammarList === 'undefined') {
-                  g.SpeechGrammarList = g.webkitSpeechGrammarList;
-                }
-                if (typeof g.webkitSpeechRecognition === 'undefined') {
-                  g.webkitSpeechRecognition = function(){};
-                }
-                if (typeof g.SpeechRecognition === 'undefined') {
-                  g.SpeechRecognition = g.webkitSpeechRecognition;
-                }
+                [
+                  'SpeechGrammar',
+                  'SpeechGrammarList',
+                  'webkitSpeechGrammar',
+                  'webkitSpeechGrammarList',
+                  'SpeechRecognition',
+                  'webkitSpeechRecognition',
+                  'SpeechRecognitionEvent',
+                  'webkitSpeechRecognitionEvent',
+                  'SpeechRecognitionError',
+                  'webkitSpeechRecognitionError',
+                  'SpeechRecognitionErrorEvent',
+                  'webkitSpeechRecognitionErrorEvent',
+                  'SpeechRecognitionResult',
+                  'SpeechRecognitionResultList',
+                  'SpeechRecognitionAlternative'
+                ].forEach(stub);
               } catch(e) {}
             })();`,
           }}
