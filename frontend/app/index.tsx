@@ -1573,6 +1573,59 @@ function LuminaCore() {
       saveName(nameMatch[1].trim());
     }
 
+    // 🕊 INTENT ROUTING — invisible. The user speaks; Lumina opens what they need.
+    //    Matches the short, natural words a real person would say. No keywords list shown.
+    //    Each match: Lumina drops a one-line reply, then opens the surface.
+    const lower = raw.toLowerCase();
+    const routeMatch = (() => {
+      // ISA / investment tracker
+      if (/\b(isa|investment(s)?|tracker|vanguard|portfolio|savings?)\b/.test(lower)) return { path: "/isa", reply: "Showing your ISA." };
+      // Crypto intel
+      if (/\b(crypto|bitcoin|btc|ethereum|eth|ada|cardano|solana|sol)\b/.test(lower) && !/\b(price|worth|value|cost)\b/.test(lower)) return { path: "/crypto", reply: "Opening the crypto allocation." };
+      // Wish generator
+      if (/\b(wish|intention|manifest|seal)\b/.test(lower)) return { path: "/wish", reply: "Naming it now." };
+      // Archive — your 15 creations
+      if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) return { path: "/archive", reply: "Opening the archive." };
+      // Sigil
+      if (/\bsigil\b/.test(lower)) return { path: "/sigil", reply: "Drawing the sigil." };
+      // Forget me — clears identity
+      if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
+        try { forgetMe(); } catch {}
+        return { path: null, reply: "Forgotten." };
+      }
+      // Silence — clear chat
+      if (/^\s*(clear|silence|reset|new conversation|start over)\s*$/.test(lower) || /\b(clear (the )?chat|start fresh)\b/.test(lower)) {
+        try { clearChat(); } catch {}
+        return { path: null, reply: "Cleared." };
+      }
+      // Voice toggle
+      if (/^\s*(mute|silence voice|quiet|shh)\s*$/.test(lower) || /\b(turn off voice|stop speaking)\b/.test(lower)) {
+        if (voiceOn) { try { toggleVoice(); } catch {} }
+        return { path: null, reply: "Silent." };
+      }
+      if (/^\s*(speak|unmute|talk to me)\s*$/.test(lower) || /\b(turn on voice|start speaking)\b/.test(lower)) {
+        if (!voiceOn) { try { toggleVoice(); } catch {} }
+        return { path: null, reply: "Speaking." };
+      }
+      // Deep signal modal
+      if (/\b(deep signal|premium|unlock|deep)\b/.test(lower) && raw.length < 30) return { path: null, reply: "Opening Deep Signal.", openDeep: true };
+      return null;
+    })();
+
+    if (routeMatch) {
+      const aiMsg = { role: "ai" as const, text: routeMatch.reply };
+      const nextAfterAi = trimMessages([...nextAfterUser, aiMsg]);
+      setMessages(nextAfterAi);
+      saveChat(nextAfterAi);
+      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
+      if (routeMatch.path) {
+        setTimeout(() => { try { router.push(routeMatch.path!); } catch {} }, 280);
+      } else if (routeMatch.openDeep) {
+        setTimeout(() => setShowModal(true), 180);
+      }
+      return;
+    }
+
     // 🧠 OFFLINE BRAIN — extract facts, save locally, sync to backend (fire-and-forget)
     const newFacts = extractFacts(raw);
     if (newFacts.length > 0) {
@@ -2458,111 +2511,10 @@ function LuminaCore() {
             </Text>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.headerRight}
-            style={styles.headerRightScroll}
-            keyboardShouldPersistTaps="handled"
-          >
-            <TouchableOpacity
-              onPress={() => router.push("/sigil")}
-              style={styles.iconBtn}
-              testID="sigil-btn"
-            >
-              <Text style={styles.icon}>⊕</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={toggleVoice}
-              style={styles.iconBtn}
-              testID="voice-toggle-btn"
-            >
-              <Text style={styles.icon}>{voiceOn ? "🔊" : "🔇"}</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={cycleHum}
-              style={styles.iconBtn}
-              testID="hum-cycle-btn"
-            >
-              <Text style={styles.icon}>
-                {humLevel === 0 ? "∅" : humLevel === 1 ? "∞" : humLevel === 2 ? "∞∞" : "∞³"}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={cycleVerbosity}
-              style={styles.iconBtn}
-              testID="verbosity-cycle-btn"
-            >
-              <Text style={styles.verbosityIcon}>
-                {verbosity === "brief" ? "BRF"
-                 : verbosity === "balanced" ? "BAL"
-                 : verbosity === "generous" ? "GEN"
-                 : "EXP"}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={clearChat}
-              style={styles.iconBtn}
-              testID="clear-chat-btn"
-            >
-              <Text style={styles.icon}>✕</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={forgetMe}
-              onLongPress={forgetMe}
-              style={styles.iconBtn}
-              testID="forget-me-btn"
-            >
-              <Text style={styles.icon}>🕊</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => router.push("/wish")}
-              style={styles.iconBtn}
-              testID="wish-nav-btn"
-            >
-              <Text style={styles.icon}>🔮</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => router.push("/archive")}
-              style={styles.iconBtn}
-              testID="archive-nav-btn"
-            >
-              <Text style={styles.icon}>Ω</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => router.push("/isa")}
-              style={styles.iconBtn}
-              testID="isa-nav-btn"
-            >
-              <Text style={styles.icon}>£</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => router.push("/crypto")}
-              style={styles.iconBtn}
-              testID="crypto-nav-btn"
-            >
-              <Text style={styles.icon}>₿</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setShowModal(true)}
-              style={[styles.premiumBtn, premium && styles.premiumBtnActive]}
-              testID="deep-signal-btn"
-            >
-              <Text style={[styles.premium, premium && styles.premiumActive]}>
-                {premium ? "🔓" : "⚡ Deep"}
-              </Text>
-            </TouchableOpacity>
-          </ScrollView>
+          {/* 🕊 PURE PRESENCE — all visible options removed.
+              Navigation happens through spoken/typed intent inside the chat:
+              "isa", "wish", "sigil", "archive", "crypto", "silence", "forget me",
+              "clear", "deep". No buttons. Just Lumina. */}
         </View>
 
         <View style={styles.divider} />
