@@ -18,6 +18,32 @@ export default function Root({ children }: PropsWithChildren) {
           set `overflow: auto` on the body style below.
         */}
         <ScrollViewStyleReset />
+        {/* 🩹 Polyfill for Safari/iOS web — @jamsch/expo-speech-recognition's
+            web shim accesses webkitSpeechGrammarList at module-load time.
+            Safari doesn't expose that global, which throws before React mounts.
+            Stub the missing globals so the import succeeds; the package still
+            works correctly on native (this only runs in the web build). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){
+              try {
+                var g = (typeof globalThis !== 'undefined') ? globalThis : window;
+                if (typeof g.webkitSpeechGrammarList === 'undefined') {
+                  g.webkitSpeechGrammarList = function(){ this.length = 0; };
+                }
+                if (typeof g.SpeechGrammarList === 'undefined') {
+                  g.SpeechGrammarList = g.webkitSpeechGrammarList;
+                }
+                if (typeof g.webkitSpeechRecognition === 'undefined') {
+                  g.webkitSpeechRecognition = function(){};
+                }
+                if (typeof g.SpeechRecognition === 'undefined') {
+                  g.SpeechRecognition = g.webkitSpeechRecognition;
+                }
+              } catch(e) {}
+            })();`,
+          }}
+        />
         <style
           dangerouslySetInnerHTML={{
             __html: `
