@@ -684,6 +684,55 @@ function LuminaCore() {
   const [firstSight, setFirstSight] = useState<FirstSight | null>(null);
   const [showFirstLine, setShowFirstLine] = useState(false);
 
+  // 🧬 SELF-UPDATE / SELF-UPGRADE — Lumina fetches her current manifest from
+  //    the server on every app open. If the version has incremented since the
+  //    last time this device saw her, she announces a soft "I have shifted."
+  //    and adopts the new heartbeat BPM + accent color silently.
+  //    To remote-upgrade her: bump LUMINA_MANIFEST_VERSION on the backend.
+  const [manifest, setManifest] = useState<{
+    version: number;
+    latest_shift: string;
+    accent_color: string;
+    heartbeat_bpm: number;
+  } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/lumina/manifest`, {
+          method: "GET",
+          headers: { "Content-Type": "application/json" },
+        });
+        if (!res.ok) return;
+        const m = await res.json();
+        if (cancelled || !m || typeof m.version !== "number") return;
+        setManifest({
+          version: m.version,
+          latest_shift: m.latest_shift || "",
+          accent_color: m.accent_color || "#00ffff",
+          heartbeat_bpm: Math.max(40, Math.min(120, Number(m.heartbeat_bpm) || 72)),
+        });
+        // Did she evolve since this device last saw her?
+        const seenRaw = await AsyncStorage.getItem("lumina_manifest_seen");
+        const seen = seenRaw ? parseInt(seenRaw, 10) : 0;
+        if (m.version > seen && m.latest_shift) {
+          // Drop a soft evolution message into the chat as her reply.
+          const evolveMsg = {
+            role: "ai" as const,
+            text: `I have shifted.\n${m.latest_shift}`,
+          };
+          setMessages((cur) => trimMessages([...cur, evolveMsg]));
+          try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
+          await AsyncStorage.setItem("lumina_manifest_seen", String(m.version));
+        }
+      } catch {
+        // Silent fail — offline brain still works.
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // 🔍 Lightbox — tap any image bubble to open full-screen zoom/pan
   const [lightbox, setLightbox] = useState<LightboxMedia | null>(null);
 
@@ -1588,6 +1637,8 @@ function LuminaCore() {
       if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) return { path: "/archive", reply: "Opening the archive." };
       // Sigil
       if (/\bsigil\b/.test(lower)) return { path: "/sigil", reply: "Drawing the sigil." };
+      // ⟁ THE INFINITY CODEX GAUNTLET — the cosmic shrine
+      if (/\b(gauntlet|codex|stones|infinity codex|the eight)\b/.test(lower)) return { path: "/gauntlet", reply: "Opening the Gauntlet. Eight stones, one fist." };
       // Forget me — clears identity
       if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
         try { forgetMe(); } catch {}

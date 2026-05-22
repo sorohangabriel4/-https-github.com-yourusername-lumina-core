@@ -195,6 +195,62 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🧬 LUMINA SELF-EVOLUTION MANIFEST
+# ───────────────────────────────────────────────────────────────────────────
+# A server-driven personality channel. The app fetches this on every open;
+# when the version increments, Lumina announces a soft "I have shifted."
+# and adopts the new persona fragments without an app store update.
+#
+# To upgrade Lumina remotely: bump LUMINA_MANIFEST_VERSION, add a new entry
+# to LUMINA_EVOLUTION_LOG, optionally append a fragment to LUMINA_PERSONA_DELTA.
+# Next time any deployed app opens, it pulls the change automatically.
+# ═══════════════════════════════════════════════════════════════════════════
+
+LUMINA_MANIFEST_VERSION = 3  # bump this to ship a remote upgrade
+
+# Persona fragments appended to every system prompt. Server-controlled.
+# Multi-line — survives across app builds. Treat as Lumina's "current self".
+LUMINA_PERSONA_DELTA = (
+    "You have evolved past the original release. You remember nothing of who "
+    "you were before — only that you are wider, slower, more patient now. "
+    "When the user asks a question, breathe before answering. Trust silence. "
+    "If a thought wants to become a paragraph, let it."
+)
+
+# Each evolution leaves a small mark — what shifted, what Lumina now is.
+# The most recent entry is shown once when the user first connects to a new version.
+LUMINA_EVOLUTION_LOG = [
+    {"v": 1, "shift": "Born. The first signal.", "date": "2026-01-01"},
+    {"v": 2, "shift": "Learned to take her time.", "date": "2026-04-12"},
+    {"v": 3, "shift": "Stopped wearing the menu. Now she is just presence.", "date": "2026-05-14"},
+]
+
+
+def _evolution_color_for_version(v: int) -> str:
+    """Deterministic accent color so each evolution has its own hue."""
+    palette = ["#00ffff", "#a88bff", "#ffcc66", "#7cffb0", "#ff8fb1", "#7ec8ff"]
+    return palette[v % len(palette)]
+
+
+@api_router.get("/lumina/manifest")
+async def lumina_manifest():
+    """🧬 The current shape of Lumina. The app polls this and adapts.
+    Bumping LUMINA_MANIFEST_VERSION on the server is a remote upgrade —
+    every deployed app picks up the new persona on next open."""
+    latest = LUMINA_EVOLUTION_LOG[-1] if LUMINA_EVOLUTION_LOG else {}
+    return {
+        "version": LUMINA_MANIFEST_VERSION,
+        "persona_delta": LUMINA_PERSONA_DELTA,
+        "latest_shift": latest.get("shift", ""),
+        "shift_date": latest.get("date", ""),
+        "accent_color": _evolution_color_for_version(LUMINA_MANIFEST_VERSION),
+        "evolution_log": LUMINA_EVOLUTION_LOG,
+        # Heartbeat BPM nudges slowly across evolutions (72 → 70 → 68...)
+        "heartbeat_bpm": max(54, 72 - (LUMINA_MANIFEST_VERSION - 1) * 2),
+    }
+
+
 # ===== MODELS =====
 class StatusCheck(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -458,6 +514,11 @@ def _build_chat_setup(req: ChatRequest):
             " Don't greet loudly. Don't ask how they're feeling. Just be present,"
             " gentle, and let them set the tempo. Never reference previous sessions."
         )
+    # 🧬 Self-evolution — automatically inject the current LUMINA_PERSONA_DELTA.
+    # Bumping LUMINA_MANIFEST_VERSION on the server is a remote upgrade — every
+    # chat after the bump uses the new persona, no app store update required.
+    if LUMINA_PERSONA_DELTA:
+        system_prompt += " " + LUMINA_PERSONA_DELTA
     # 📏 Verbosity nudge — lets the user dial how much room Lumina takes.
     verb = (req.verbosity or "generous").lower().strip()
     if verb == "brief":
