@@ -1083,23 +1083,6 @@ export default function GauntletScreen() {
                       <Text style={styles.soulSigLabel}>STONES</Text>
                       <Text style={styles.soulSigValue}>{soulSig.awakenedStones.length} / 9</Text>
                     </View>
-                    {soulSig.isaParams && (soulSig.isaParams.monthly || soulSig.isaParams.startBalance) ? (
-                      <View style={styles.soulSigRow}>
-                        <Text style={styles.soulSigLabel}>ISA</Text>
-                        <Text style={styles.soulSigValue}>
-                          £{(soulSig.isaParams.monthly ?? 0).toLocaleString("en-GB")}/mo · {soulSig.isaParams.years ?? 0}y
-                        </Text>
-                      </View>
-                    ) : null}
-                    {soulSig.cryptoParams && soulSig.cryptoParams.netWorth ? (
-                      <View style={styles.soulSigRow}>
-                        <Text style={styles.soulSigLabel}>CRYPTO</Text>
-                        <Text style={styles.soulSigValue}>
-                          {(soulSig.cryptoParams.cryptoPct ?? 0).toFixed(0)}% of £
-                          {(soulSig.cryptoParams.netWorth ?? 0).toLocaleString("en-GB")}
-                        </Text>
-                      </View>
-                    ) : null}
                     <View style={[styles.soulSigRow, styles.soulSigHashRow]}>
                       <Text style={styles.soulSigLabel}>SIGNATURE</Text>
                       <Text style={[styles.soulSigValue, styles.soulSigHash]}>

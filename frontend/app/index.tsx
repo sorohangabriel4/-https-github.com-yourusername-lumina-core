@@ -161,183 +161,6 @@ if (typeof window !== "undefined" && !(window as any).__luminaErrorGuard) {
   } catch {}
 }
 
-type FinanceCard = {
-  kind: "compound" | "profit" | "growth" | "roi" | "percent";
-  headline: string;          // big number
-  sub: string;               // subtitle (e.g. "gain $645")
-  note: string;              // Lumina's framing line
-  positive?: boolean;        // tint green vs red
-  chart?: number[];          // sparkline values (compound year-by-year)
-};
-
-type FinanceResult = { text: string; card: FinanceCard };
-
-const fmtMoney = (n: number): string => {
-  const rounded = Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 100) / 100;
-  return "$" + rounded.toLocaleString(undefined, { maximumFractionDigits: 2 });
-};
-
-const num = (s: string): number => parseFloat(s.replace(/[$,\s]/g, ""));
-
-function financeCalc(text: string): FinanceResult | null {
-  const t = text.toLowerCase().replace(/,/g, "");
-
-  // Compound interest
-  const compound =
-    t.match(
-      /(?:invest|put|save)?\s*\$?\s*([\d.]+)\s*(?:at|@)\s*([\d.]+)\s*%?\s*(?:for|over)\s*([\d.]+)\s*(?:year|yr)s?/
-    ) ||
-    t.match(
-      /\$?([\d.]+)\s*(?:at|@)\s*([\d.]+)\s*%?\s*(?:for|over)\s*([\d.]+)\s*(?:year|yr)s?/
-    );
-  if (compound) {
-    const P = num(compound[1]);
-    const r = num(compound[2]) / 100;
-    const yrs = num(compound[3]);
-    if (P > 0 && r >= 0 && yrs > 0) {
-      const n = 12;
-      const A = P * Math.pow(1 + r / n, n * yrs);
-      const gained = A - P;
-      // sparkline: value at end of each year
-      const steps = Math.max(2, Math.min(Math.round(yrs), 20));
-      const chart: number[] = [];
-      for (let i = 0; i <= steps; i++) {
-        const tYear = (yrs * i) / steps;
-        chart.push(P * Math.pow(1 + r / n, n * tYear));
-      }
-      const card: FinanceCard = {
-        kind: "compound",
-        headline: fmtMoney(A),
-        sub: `+${fmtMoney(gained)} in ${yrs}y @ ${(r * 100).toFixed(1)}%`,
-        note: "Compounding is patience made visible.",
-        positive: true,
-        chart,
-      };
-      return {
-        text: `${card.headline} after ${yrs} year${yrs === 1 ? "" : "s"} at ${(r * 100).toFixed(2)}% compounded monthly. You gain ${fmtMoney(gained)}. ${card.note}`,
-        card,
-      };
-    }
-  }
-
-  // Profit
-  const profit =
-    t.match(/sell(?:ing)?\s*(?:for|at)?\s*\$?\s*([\d.]+)\s*(?:and|,)?\s*cost\s*(?:is)?\s*\$?\s*([\d.]+)/) ||
-    t.match(/revenue\s*(?:is|of)?\s*\$?\s*([\d.]+)\s*(?:and|,)?\s*cost\s*(?:is|of)?\s*\$?\s*([\d.]+)/) ||
-    t.match(/profit\s*(?:if|when)\s*(?:i\s*)?(?:sell|revenue)\s*\$?\s*([\d.]+)\s*(?:and|,)?\s*cost\s*\$?\s*([\d.]+)/);
-  if (profit) {
-    const rev = num(profit[1]);
-    const cost = num(profit[2]);
-    if (rev > 0 && cost >= 0) {
-      const p = rev - cost;
-      const margin = rev > 0 ? (p / rev) * 100 : 0;
-      const pos = p >= 0;
-      const card: FinanceCard = {
-        kind: "profit",
-        headline: fmtMoney(p),
-        sub: `margin ${margin.toFixed(1)}%  ·  rev ${fmtMoney(rev)}  ·  cost ${fmtMoney(cost)}`,
-        note: pos ? "Value created." : "Feedback. Adjust the pattern.",
-        positive: pos,
-      };
-      return {
-        text: `${pos ? "Profit" : "Loss"}: ${card.headline} · margin ${margin.toFixed(1)}%. ${card.note}`,
-        card,
-      };
-    }
-  }
-
-  // Growth
-  const growth =
-    t.match(/from\s*\$?\s*([\d.]+)\s*to\s*\$?\s*([\d.]+)/) ||
-    t.match(/\$?\s*([\d.]+)\s*(?:grew|grows|went|rose)\s*to\s*\$?\s*([\d.]+)/) ||
-    t.match(/growth\s*(?:from)?\s*\$?\s*([\d.]+)\s*to\s*\$?\s*([\d.]+)/);
-  if (growth) {
-    const start = num(growth[1]);
-    const end = num(growth[2]);
-    if (start > 0) {
-      const pct = ((end - start) / start) * 100;
-      const pos = pct >= 0;
-      const card: FinanceCard = {
-        kind: "growth",
-        headline: `${pos ? "+" : ""}${pct.toFixed(1)}%`,
-        sub: `${fmtMoney(start)} → ${fmtMoney(end)}  ·  ${pos ? "+" : ""}${fmtMoney(end - start)}`,
-        note: "Patterns reveal themselves across time.",
-        positive: pos,
-        chart: [start, end],
-      };
-      return {
-        text: `${card.headline} change · ${fmtMoney(end - start)} ${pos ? "gained" : "lost"}. ${card.note}`,
-        card,
-      };
-    }
-  }
-
-  // ROI
-  const roi =
-    t.match(/roi\s*(?:on)?\s*\$?\s*([\d.]+)\s*(?:for|gained|profit)?\s*\$?\s*([\d.]+)/) ||
-    t.match(/\$?\s*([\d.]+)\s*invested\s*(?:returned|gained)\s*\$?\s*([\d.]+)/);
-  if (roi) {
-    const invested = num(roi[1]);
-    const gained = num(roi[2]);
-    if (invested > 0) {
-      const pct = (gained / invested) * 100;
-      const card: FinanceCard = {
-        kind: "roi",
-        headline: `${pct.toFixed(2)}%`,
-        sub: `${fmtMoney(gained)} on ${fmtMoney(invested)}`,
-        note: "Energy directed, value returned.",
-        positive: gained >= 0,
-      };
-      return {
-        text: `ROI: ${card.headline} · ${card.sub}. ${card.note}`,
-        card,
-      };
-    }
-  }
-
-  // Percent of
-  const pctOf = t.match(/([\d.]+)\s*%\s*of\s*\$?\s*([\d.]+)/);
-  if (pctOf) {
-    const p = num(pctOf[1]);
-    const v = num(pctOf[2]);
-    const r = (p / 100) * v;
-    const card: FinanceCard = {
-      kind: "percent",
-      headline: fmtMoney(r),
-      sub: `${p}% of ${fmtMoney(v)}`,
-      note: "",
-      positive: true,
-    };
-    return { text: `${card.headline} — ${card.sub}.`, card };
-  }
-
-  return null;
-}
-
-// Philosophical money layer (no numbers detected)
-function moneyBrain(text: string): string | null {
-  const t = text.toLowerCase();
-  if (!/\$|\bmoney\b|\bprofit\b|\binvest|\brich\b|\bwealth\b|\bloss(es)?\b|\bearn|\bsalary\b|\bincome\b/.test(t)) {
-    return null;
-  }
-  if (/\bearn|\bincome\b/.test(t)) {
-    return "Money flows where value is created. What value are you building?";
-  }
-  if (/\brich\b|\bwealth\b/.test(t)) {
-    return "Wealth is built through consistency, not moments.";
-  }
-  if (/\bloss(es)?\b|\blost.*money\b/.test(t)) {
-    return "Loss is feedback. Adjust the pattern, not your belief.";
-  }
-  if (/\bsave|\bsavings?\b/.test(t)) {
-    return "Saving is the quiet foundation. Every kept dollar is a future option.";
-  }
-  if (/\binvest/.test(t)) {
-    return "Investing is planting time. Choose soil carefully and wait.";
-  }
-  return "Money is energy. Direct it wisely.";
-}
-
 // ---------- 🧠 OFFLINE BRAIN — local fact extractor ----------
 // Pure regex: zero latency, zero API cost, works offline.
 // Returns array of {key, value} facts. Each extraction reinforces on the backend.
@@ -468,73 +291,6 @@ function generateLocal(
 }
 
 // ---------- 📊 Finance Card UI ----------
-function Sparkline({
-  data,
-  positive,
-  width = 240,
-  height = 42,
-}: {
-  data: number[];
-  positive?: boolean;
-  width?: number;
-  height?: number;
-}) {
-  if (!data || data.length < 2) return null;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
-  const range = max - min || 1;
-  const step = width / (data.length - 1);
-  const color = positive === false ? "#ff3366" : "#00ffaa";
-
-  return (
-    <View style={{ width, height, marginTop: 6, flexDirection: "row", alignItems: "flex-end" }}>
-      {data.map((v, i) => {
-        const norm = (v - min) / range; // 0..1
-        const h = 4 + norm * (height - 4);
-        return (
-          <View
-            key={i}
-            style={{
-              width: Math.max(2, step - 2),
-              height: h,
-              marginRight: 2,
-              backgroundColor: color,
-              opacity: 0.35 + 0.65 * (i / (data.length - 1)),
-              borderRadius: 1,
-            }}
-          />
-        );
-      })}
-    </View>
-  );
-}
-
-function FinanceCardView({
-  card,
-  testID,
-}: {
-  card: FinanceCard;
-  testID?: string;
-}) {
-  const accent = card.positive === false ? "#ff3366" : "#00ffaa";
-  return (
-    <View
-      style={[styles.financeCard, { borderColor: accent, shadowColor: accent }]}
-      testID={testID}
-    >
-      <Text style={styles.financeKind}>{card.kind.toUpperCase()}</Text>
-      <Text style={[styles.financeHeadline, { color: accent, textShadowColor: accent }]}>
-        {card.headline}
-      </Text>
-      <Text style={styles.financeSub}>{card.sub}</Text>
-      {card.chart && card.chart.length > 1 && (
-        <Sparkline data={card.chart} positive={card.positive} />
-      )}
-      {card.note ? <Text style={styles.financeNote}>{card.note}</Text> : null}
-    </View>
-  );
-}
-
 // ---------- 🧬 Contextual voice — deterministic, non-repeating pool ----------
 const UNLOCK_LINES = [
   "Signal confirmed. Your field expanded.",
@@ -580,7 +336,6 @@ function LuminaCore() {
       text: string;
       intent?: string;
       model?: string;
-      card?: FinanceCard;
       imageBase64?: string;
       mimeType?: string;
       plot?: PlotData;
@@ -1715,10 +1470,6 @@ function LuminaCore() {
     //    Each match: Lumina drops a one-line reply, then opens the surface.
     const lower = raw.toLowerCase();
     const routeMatch = (() => {
-      // ISA / investment tracker
-      if (/\b(isa|investment(s)?|tracker|vanguard|portfolio|savings?)\b/.test(lower)) return { path: "/isa", reply: "Showing your ISA." };
-      // Crypto intel
-      if (/\b(crypto|bitcoin|btc|ethereum|eth|ada|cardano|solana|sol)\b/.test(lower) && !/\b(price|worth|value|cost)\b/.test(lower)) return { path: "/crypto", reply: "Opening the crypto allocation." };
       // Wish generator
       if (/\b(wish|intention|manifest|seal)\b/.test(lower)) return { path: "/wish", reply: "Naming it now." };
       // Archive — your 15 creations
@@ -1883,18 +1634,9 @@ function LuminaCore() {
     let response: string;
     let intent: string | undefined;
     let model: string | undefined;
-    let card: FinanceCard | undefined;
     let streamedInline = false; // true if we already rendered the bubble via streaming
 
-    // ⚡ Instant financial calculator — deterministic, zero latency, renders a card
-    const calcResult = financeCalc(raw);
-    if (calcResult) {
-      response = calcResult.text;
-      card = calcResult.card;
-      intent = "money";
-      model = "local/financeCalc";
-      updateMemory("last_topic", "money");
-    } else if (premium) {
+    if (premium) {
       // 🌊 STREAMING PATH — words render as they arrive, TTS on first sentence
       // Create a placeholder AI bubble that we update live
       const placeholder = { role: "ai" as const, text: "", intent: undefined as string | undefined, model: undefined as string | undefined };
@@ -1962,8 +1704,8 @@ function LuminaCore() {
         let offlineReply = "";
         try { offlineReply = await localCompletion(raw); } catch {}
         if (!offlineReply || offlineReply.trim().length < 2) {
-          // Deepest fallback — the old money/local generators
-          offlineReply = moneyBrain(raw) || generateLocal(raw, name, saveName);
+          // Deepest fallback — the local generator
+          offlineReply = generateLocal(raw, name, saveName);
         }
         intent = "offline";
         model = "local/offline";
@@ -1972,15 +1714,8 @@ function LuminaCore() {
     } else {
       // non-premium — keep existing local paths
       try {
-        const moneyReply = moneyBrain(raw);
-        if (moneyReply) {
-          response = moneyReply;
-          intent = "money";
-          model = "local/moneyBrain";
-        } else {
-          response = generateLocal(raw, name, saveName);
-          intent = "local";
-        }
+        response = generateLocal(raw, name, saveName);
+        intent = "local";
       } catch {
         response = generateLocal(raw, name, saveName);
         intent = "local";
@@ -1989,7 +1724,7 @@ function LuminaCore() {
 
     setThinking(false);
 
-    const aiMsg = { role: "ai" as const, text: response, intent, model, card };
+    const aiMsg = { role: "ai" as const, text: response, intent, model };
     const finalMsgs = streamedInline
       ? (() => {
           // placeholder already rendered; just overwrite last bubble with final form (keeps card if money path)
@@ -2654,8 +2389,8 @@ function LuminaCore() {
 
           {/* 🕊 PURE PRESENCE — all visible options removed.
               Navigation happens through spoken/typed intent inside the chat:
-              "isa", "wish", "sigil", "archive", "crypto", "silence", "forget me",
-              "clear", "deep". No buttons. Just Lumina. */}
+              "wish", "sigil", "archive", "gauntlet", "oracle", "silence",
+              "forget me", "clear", "deep". No buttons. Just Lumina. */}
         </View>
 
         <View style={styles.divider} />
@@ -2725,13 +2460,10 @@ function LuminaCore() {
                   {m.role === "user" ? "> YOU" : "🧠 LUMINA"}
                 </Text>
                 {/* 🔇 Intent tags hidden — Lumina is unified, no "FREE/CODE/MATH"
-                    surface labels. Only the rare image/math/finance cards still
-                    signal their specialty visually via the card itself. */}
+                    surface labels. */}
               </View>
 
-              {m.role === "ai" && m.card ? (
-                <FinanceCardView card={m.card} testID={`card-${i}`} />
-              ) : m.role === "ai" && m.plot ? (
+              {m.role === "ai" && m.plot ? (
                 <View>
                   <MathPlot
                     label={m.plot.label}
@@ -3323,49 +3055,6 @@ const styles = StyleSheet.create({
     marginLeft: 6,
     textShadowColor: "#ff9eff",
     textShadowRadius: 6,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
-  },
-  financeCard: {
-    marginTop: 2,
-    marginBottom: 2,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderWidth: 1,
-    backgroundColor: "rgba(0,20,20,0.85)",
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  financeKind: {
-    color: CYAN_DIM,
-    fontSize: 9,
-    letterSpacing: 3,
-    marginBottom: 4,
-    opacity: 0.8,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
-  },
-  financeHeadline: {
-    fontSize: 28,
-    fontWeight: "700",
-    letterSpacing: 1,
-    textShadowRadius: 14,
-    textShadowOffset: { width: 0, height: 0 },
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
-  },
-  financeSub: {
-    color: CYAN,
-    fontSize: 12,
-    marginTop: 4,
-    letterSpacing: 0.5,
-    opacity: 0.85,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
-  },
-  financeNote: {
-    color: CYAN_DIM,
-    fontSize: 12,
-    marginTop: 10,
-    fontStyle: "italic",
-    lineHeight: 18,
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   aiText: {

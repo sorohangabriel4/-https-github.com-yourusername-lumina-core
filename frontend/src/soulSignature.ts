@@ -7,8 +7,6 @@
 //   - firstMet         — from AsyncStorage("lumina_first_met")
 //   - sessionId        — from AsyncStorage("session_id")
 //   - awakenedStones   — from gauntlet vault
-//   - isaParams        — from ISA tracker vault
-//   - cryptoParams     — from Crypto intel vault
 //   - exchanges        — count from chat_history
 //   - verbosity        — chosen response width
 //
@@ -21,7 +19,7 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
-import { Vault, decryptString } from "./secureVault";
+import { Vault } from "./secureVault";
 
 export type SoulSignature = {
   name: string | null;
@@ -29,18 +27,6 @@ export type SoulSignature = {
   daysKnown: number | null;
   sessionId: string | null;
   awakenedStones: string[];
-  isaParams: {
-    startBalance?: number;
-    monthly?: number;
-    growth?: number;
-    years?: number;
-  } | null;
-  cryptoParams: {
-    netWorth?: number;
-    cryptoPct?: number;
-    btcPct?: number;
-    ethPct?: number;
-  } | null;
   exchanges: number;              // count of messages in chat_history
   verbosity: string | null;
   signatureHash: string;          // 16-char hex truncation of SHA-256
@@ -59,11 +45,16 @@ async function readEncryptedAsyncStorageBlob(key: string): Promise<string | null
   }
 }
 
-async function readSecureVaultBlob(key: string): Promise<string | null> {
+async function readGauntletBlob(key: string): Promise<string | null> {
   try {
     const blob = await AsyncStorage.getItem(key);
     if (!blob) return null;
-    return await decryptString(blob);
+    // Gauntlet vault uses the secureVault wrapper; try the raw `Vault.decrypt`
+    // first (it understands its own envelope) then fall back to the raw string.
+    if (/^v\d+\./.test(blob)) {
+      try { return await Vault.decrypt(blob); } catch {}
+    }
+    return blob;
   } catch {
     return null;
   }
@@ -80,15 +71,13 @@ function diffDays(iso: string): number | null {
 }
 
 export async function readSoulSignature(): Promise<SoulSignature> {
-  const [name, firstMet, sessionId, verbosity, chatHistRaw, gauntletRaw, isaRaw, cryptoRaw] = await Promise.all([
+  const [name, firstMet, sessionId, verbosity, chatHistRaw, gauntletRaw] = await Promise.all([
     readEncryptedAsyncStorageBlob("user_name"),
     AsyncStorage.getItem("lumina_first_met"),
     AsyncStorage.getItem("session_id"),
     AsyncStorage.getItem("lumina_verbosity"),
     readEncryptedAsyncStorageBlob("chat_history"),
-    readSecureVaultBlob("gauntlet_awakened_v1"),
-    readSecureVaultBlob("isa_tracker_v1"),
-    readSecureVaultBlob("crypto_intel_v1"),
+    readGauntletBlob("gauntlet_awakened_v1"),
   ]);
 
   let exchanges = 0;
@@ -107,22 +96,6 @@ export async function readSoulSignature(): Promise<SoulSignature> {
     } catch {}
   }
 
-  let isaParams: SoulSignature["isaParams"] = null;
-  if (isaRaw) {
-    try {
-      const o = JSON.parse(isaRaw);
-      if (o && typeof o === "object") isaParams = o;
-    } catch {}
-  }
-
-  let cryptoParams: SoulSignature["cryptoParams"] = null;
-  if (cryptoRaw) {
-    try {
-      const o = JSON.parse(cryptoRaw);
-      if (o && typeof o === "object") cryptoParams = o;
-    } catch {}
-  }
-
   const bundle = {
     name,
     firstMet,
@@ -130,8 +103,6 @@ export async function readSoulSignature(): Promise<SoulSignature> {
     verbosity,
     exchanges,
     awakenedStones,
-    isaParams,
-    cryptoParams,
   };
 
   let signatureHash = "0000000000000000";
@@ -150,8 +121,6 @@ export async function readSoulSignature(): Promise<SoulSignature> {
     daysKnown: firstMet ? diffDays(firstMet) : null,
     sessionId,
     awakenedStones,
-    isaParams,
-    cryptoParams,
     exchanges,
     verbosity,
     signatureHash,
@@ -163,8 +132,6 @@ export function formatSig(sig: SoulSignature): {
   identityLine: string;
   exchangeLine: string;
   bondLine: string;
-  wealthLine: string | null;
-  cryptoLine: string | null;
   stonesLine: string;
 } {
   const identityLine = sig.name
@@ -176,16 +143,9 @@ export function formatSig(sig: SoulSignature): {
     : sig.daysKnown === 0
     ? "MET: today"
     : `MET: ${sig.daysKnown} day${sig.daysKnown === 1 ? "" : "s"} ago`;
-
-  const wealthLine = sig.isaParams && (sig.isaParams.monthly || sig.isaParams.startBalance)
-    ? `ISA: £${(sig.isaParams.monthly ?? 0).toLocaleString("en-GB")}/mo · ${sig.isaParams.years ?? 0}yr horizon`
-    : null;
-  const cryptoLine = sig.cryptoParams && sig.cryptoParams.netWorth
-    ? `CRYPTO SLEEVE: ${(sig.cryptoParams.cryptoPct ?? 0).toFixed(0)}% of £${(sig.cryptoParams.netWorth ?? 0).toLocaleString("en-GB")}`
-    : null;
   const stonesLine = `STONES: ${sig.awakenedStones.length} / 9 sealed`;
 
-  return { identityLine, exchangeLine, bondLine, wealthLine, cryptoLine, stonesLine };
+  return { identityLine, exchangeLine, bondLine, stonesLine };
 }
 
 export default readSoulSignature;

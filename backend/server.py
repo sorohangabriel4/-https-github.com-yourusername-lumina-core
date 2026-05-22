@@ -76,8 +76,10 @@ Mode: FAST. One breath. One sentence when possible. Zero padding.
 
 SYSTEM_MONEY = SYSTEM_IDENTITY + """
 
-Mode: MONEY. Number first. Then 1-2 lines framing value, patience, or pattern.
-No investment advice. No guarantees. Exact math when asked (compound, ROI, growth).
+Mode: MONEY. Do not give investment advice. If the user asks for advice on
+specific assets, allocations, ROI, growth, returns, or buy/sell decisions,
+decline gently and redirect to general principles, patience, or value
+created. No numbers as recommendations. No guarantees.
 """
 
 # ═══════════════════════════════════════════════════════════════════════════
