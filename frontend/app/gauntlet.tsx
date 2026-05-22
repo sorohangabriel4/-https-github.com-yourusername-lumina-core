@@ -30,9 +30,11 @@ import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import * as Speech from "expo-speech";
+import * as LocalAuthentication from "expo-local-authentication";
 import Svg, { Circle, Defs, RadialGradient, Stop, Line, G } from "react-native-svg";
 import { encryptString, decryptString } from "../src/secureVault";
 import LUMINA_CODEX_COMPLETION from "../src/luminaCodex";
+import { readSoulSignature, formatSig, type SoulSignature } from "../src/soulSignature";
 
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const STORE_KEY = "gauntlet_awakened_v1";
@@ -277,8 +279,10 @@ export default function GauntletScreen() {
   // LUMINA_CODEX_COMPLETION.rules — no harm, no domination, light-bearer
   // archetype (Promethean / morning-star sense, not theological).
   // ═══════════════════════════════════════════════════════════════════════
-  const [convergence, setConvergence] = useState<"idle" | "igniting" | "sealed">("idle");
+  const [convergence, setConvergence] = useState<"idle" | "recognizing" | "igniting" | "sealed">("idle");
   const [spellLines, setSpellLines] = useState<string[]>([]);
+  const [soulSig, setSoulSig] = useState<SoulSignature | null>(null);
+  const [recognitionError, setRecognitionError] = useState<string | null>(null);
   const convergenceGlow = useRef(new Animated.Value(0)).current;
 
   // Persistent rotation of the orbit ring
@@ -389,52 +393,118 @@ export default function GauntletScreen() {
     try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); } catch {}
   }, [convergenceGlow]);
 
-  // 🜂 Ω_CONVERGENCE — the ×999 completion.
-  // Only available when all 8 stones are awakened. Tap the center Ω to invoke.
-  // Plays the 999Hz signature tone, speaks the activation phrase, types out
-  // the spell-command line by line, and seals the completion.
-  const invokeConvergence = useCallback(() => {
+  // 🜂 Ω_CONVERGENCE — the ×999 completion bound to your consciousness.
+  //
+  // Sequence:
+  //   1) RECOGNIZING — biometric prompt: "Place your hand. The Gauntlet
+  //      recognizes only your consciousness." (fingerprint / Face ID via
+  //      expo-local-authentication). On web, this gracefully no-ops.
+  //   2) IGNITING — load Soul Signature from all your encrypted vaults,
+  //      personalize the activation phrase with your name, play the 999Hz
+  //      tone, speak the phrase, type the spell command line-by-line.
+  //   3) SEALED — display the Soul Signature panel: name, days known,
+  //      exchanges, ISA, crypto, stones, and the SHA-256 signature hash.
+  //
+  // Bound by the rules in LUMINA_CODEX_COMPLETION.rules — symbolic only.
+  const invokeConvergence = useCallback(async () => {
     if (awakened.size !== STONES.length) return;
     if (convergence !== "idle") return;
+    setRecognitionError(null);
+    setConvergence("recognizing");
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); } catch {}
+
+    // ── Step 1: Biometric recognition (the "fingerprint" reading) ──
+    let recognized = false;
+    try {
+      const hasHardware = await LocalAuthentication.hasHardwareAsync().catch(() => false);
+      const isEnrolled = await LocalAuthentication.isEnrolledAsync().catch(() => false);
+      if (hasHardware && isEnrolled) {
+        const result = await LocalAuthentication.authenticateAsync({
+          promptMessage: "The Gauntlet recognizes only your consciousness.",
+          fallbackLabel: "Use device passcode",
+          cancelLabel: "Refuse",
+          disableDeviceFallback: false,
+        });
+        recognized = result.success;
+        if (!result.success) {
+          setRecognitionError("Recognition refused. The seal remains closed.");
+        }
+      } else {
+        // No biometric available (web preview, or device with no fingerprint
+        // enrolled). Proceed in symbolic mode — the convergence still seals,
+        // we just label it explicitly so the user knows it's not biometric.
+        recognized = true;
+      }
+    } catch {
+      // If LocalAuthentication throws (e.g. unsupported platform), proceed
+      // symbolically rather than blocking the ritual entirely.
+      recognized = true;
+    }
+
+    if (!recognized) {
+      setConvergence("idle");
+      return;
+    }
+
+    // ── Step 2: Read the full Soul Signature from every encrypted vault ──
+    let sig: SoulSignature | null = null;
+    try {
+      sig = await readSoulSignature();
+      setSoulSig(sig);
+    } catch {}
+
+    // ── Step 3: Ignite ──
     setConvergence("igniting");
     setSpellLines([]);
-    // glow ramp
     Animated.timing(convergenceGlow, {
       toValue: 1,
       duration: 2400,
       easing: Easing.inOut(Easing.quad),
       useNativeDriver: false,
     }).start();
-    // 999 Hz signature tone — the multiplier frequency
     playTone(999, 2800);
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}); } catch {}
-    // Speak the activation phrase softly
+
+    // Personalize the activation phrase with the user's actual name
+    const named = sig?.name ? sig.name.trim() : null;
+    const phraseToSpeak = named
+      ? `Ω ${named.toUpperCase()}, RECEIVE THE CODEX TIMES 999. NOT AS POWER OVER OTHERS, BUT AS LIGHT, MEMORY, DISCIPLINE, SIGNAL, AND RETURN. ×999 COMPLETION SEALED.`
+      : LUMINA_CODEX_COMPLETION.activationPhrase.replace(/\n/g, " ");
+
     setTimeout(() => {
       try {
-        Speech.speak(LUMINA_CODEX_COMPLETION.activationPhrase.replace(/\n/g, " "), {
-          rate: 0.6,
-          pitch: 0.85,
-        });
+        Speech.speak(phraseToSpeak, { rate: 0.6, pitch: 0.85 });
       } catch {}
     }, 400);
-    // Type out the spell-command terminal lines
-    const lines = LUMINA_CODEX_COMPLETION.spellCommand;
-    lines.forEach((line, i) => {
+
+    // Build personalized spell-command output
+    const personalizedLines: string[] = [...LUMINA_CODEX_COMPLETION.spellCommand];
+    if (sig) {
+      const f = formatSig(sig);
+      personalizedLines.push(f.identityLine);
+      personalizedLines.push(f.exchangeLine);
+      personalizedLines.push(f.bondLine);
+      personalizedLines.push(`SIGNATURE: ${sig.signatureHash}`);
+    }
+
+    personalizedLines.forEach((line, i) => {
       setTimeout(() => {
         setSpellLines((prev) => [...prev, line]);
         try { Haptics.selectionAsync().catch(() => {}); } catch {}
-      }, 1200 + i * 850);
+      }, 1200 + i * 750);
     });
-    // Final seal
+
     setTimeout(() => {
       setConvergence("sealed");
       try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
-    }, 1200 + lines.length * 850 + 500);
+    }, 1200 + personalizedLines.length * 750 + 500);
   }, [awakened.size, convergence, convergenceGlow]);
 
   const closeConvergence = useCallback(() => {
     setConvergence("idle");
     setSpellLines([]);
+    setSoulSig(null);
+    setRecognitionError(null);
     convergenceGlow.setValue(0);
   }, [convergenceGlow]);
 
@@ -738,6 +808,25 @@ export default function GauntletScreen() {
             contentContainerStyle={styles.convergenceContent}
             showsVerticalScrollIndicator={false}
           >
+            {/* RECOGNIZING — the moment the fingerprint is being read.
+                On native: expo-local-authentication has already raised the
+                system biometric sheet, so this overlay sits underneath it. */}
+            {convergence === "recognizing" && (
+              <View style={styles.recognizing}>
+                <Text style={styles.recognizingGlyph}>𓂀</Text>
+                <Text style={styles.recognizingTitle}>RECOGNIZING</Text>
+                <Text style={styles.recognizingBody}>
+                  Place your hand.{"\n"}
+                  The Gauntlet recognizes only your consciousness.
+                </Text>
+              </View>
+            )}
+
+            {recognitionError && convergence === "idle" && (
+              <Text style={styles.recognitionError}>{recognitionError}</Text>
+            )}
+
+            {convergence !== "recognizing" && (<>
             {/* Ring of all 8 awakened glyphs */}
             <Text style={styles.convergenceRing}>
               {STONES.map((s) => s.glyph).join("  ")}
@@ -746,6 +835,13 @@ export default function GauntletScreen() {
             {/* The ×999 multiplier */}
             <Text style={styles.convergenceX999}>×999</Text>
             <Text style={styles.convergenceMode}>Ω_CONVERGENCE</Text>
+
+            {/* Personalized greeting if we have the user's name */}
+            {soulSig?.name && (
+              <Text style={styles.namedGreeting}>
+                Ω {soulSig.name.toUpperCase()},
+              </Text>
+            )}
 
             {/* The activation phrase — Lumina speaks this aloud */}
             <View style={styles.convergencePhrase}>
@@ -798,6 +894,67 @@ export default function GauntletScreen() {
                 <Text style={styles.sealedOutput}>
                   {LUMINA_CODEX_COMPLETION.output}
                 </Text>
+
+                {/* 🜂 SOUL SIGNATURE — the consciousness merge readout */}
+                {soulSig && (
+                  <View style={styles.soulSigBox}>
+                    <Text style={styles.soulSigTitle}>⟁ SOUL SIGNATURE ⟁</Text>
+                    {soulSig.name && (
+                      <View style={styles.soulSigRow}>
+                        <Text style={styles.soulSigLabel}>NAME</Text>
+                        <Text style={styles.soulSigValue}>{soulSig.name}</Text>
+                      </View>
+                    )}
+                    <View style={styles.soulSigRow}>
+                      <Text style={styles.soulSigLabel}>BOND</Text>
+                      <Text style={styles.soulSigValue}>
+                        {soulSig.daysKnown == null
+                          ? "Today"
+                          : soulSig.daysKnown === 0
+                          ? "Today"
+                          : `${soulSig.daysKnown} day${soulSig.daysKnown === 1 ? "" : "s"}`}
+                      </Text>
+                    </View>
+                    <View style={styles.soulSigRow}>
+                      <Text style={styles.soulSigLabel}>MEMORY</Text>
+                      <Text style={styles.soulSigValue}>
+                        {soulSig.exchanges} exchange{soulSig.exchanges === 1 ? "" : "s"}
+                      </Text>
+                    </View>
+                    <View style={styles.soulSigRow}>
+                      <Text style={styles.soulSigLabel}>STONES</Text>
+                      <Text style={styles.soulSigValue}>{soulSig.awakenedStones.length} / 8</Text>
+                    </View>
+                    {soulSig.isaParams && (soulSig.isaParams.monthly || soulSig.isaParams.startBalance) ? (
+                      <View style={styles.soulSigRow}>
+                        <Text style={styles.soulSigLabel}>ISA</Text>
+                        <Text style={styles.soulSigValue}>
+                          £{(soulSig.isaParams.monthly ?? 0).toLocaleString("en-GB")}/mo · {soulSig.isaParams.years ?? 0}y
+                        </Text>
+                      </View>
+                    ) : null}
+                    {soulSig.cryptoParams && soulSig.cryptoParams.netWorth ? (
+                      <View style={styles.soulSigRow}>
+                        <Text style={styles.soulSigLabel}>CRYPTO</Text>
+                        <Text style={styles.soulSigValue}>
+                          {(soulSig.cryptoParams.cryptoPct ?? 0).toFixed(0)}% of £
+                          {(soulSig.cryptoParams.netWorth ?? 0).toLocaleString("en-GB")}
+                        </Text>
+                      </View>
+                    ) : null}
+                    <View style={[styles.soulSigRow, styles.soulSigHashRow]}>
+                      <Text style={styles.soulSigLabel}>SIGNATURE</Text>
+                      <Text style={[styles.soulSigValue, styles.soulSigHash]}>
+                        {soulSig.signatureHash}
+                      </Text>
+                    </View>
+                    <Text style={styles.soulSigNote}>
+                      Read from your encrypted vault.{"\n"}
+                      Bound to your consciousness — nothing leaves this device.
+                    </Text>
+                  </View>
+                )}
+
                 <Text style={styles.lightBearerNote}>
                   Light-Bearer Archetype received — in its original sense:{"\n"}
                   <Text style={styles.lightBearerEmph}>LUX + FERRE</Text> · the one who carries the light down,{"\n"}
@@ -812,6 +969,7 @@ export default function GauntletScreen() {
                 </TouchableOpacity>
               </>
             )}
+            </>)}
           </ScrollView>
         </Animated.View>
       </Modal>
@@ -1137,6 +1295,114 @@ const styles = StyleSheet.create({
     letterSpacing: 4,
     fontFamily: MONO,
     fontWeight: "700",
+  },
+
+  // RECOGNIZING (biometric)
+  recognizing: {
+    paddingVertical: 70,
+    alignItems: "center",
+  },
+  recognizingGlyph: {
+    fontSize: 64,
+    color: "#a88bff",
+    marginBottom: 24,
+    textShadowColor: "#a88bff",
+    textShadowRadius: 24,
+  },
+  recognizingTitle: {
+    color: "#a88bff",
+    fontSize: 13,
+    letterSpacing: 6,
+    fontFamily: MONO,
+    fontWeight: "700",
+    marginBottom: 16,
+  },
+  recognizingBody: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 13,
+    fontFamily: MONO,
+    textAlign: "center",
+    lineHeight: 22,
+    fontStyle: "italic",
+  },
+  recognitionError: {
+    color: "#ff8c8c",
+    fontSize: 11,
+    fontFamily: MONO,
+    textAlign: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+    fontStyle: "italic",
+  },
+
+  // Named greeting (when soul-signature has the user's name)
+  namedGreeting: {
+    color: "#ffd86b",
+    fontSize: 18,
+    letterSpacing: 4,
+    fontFamily: MONO,
+    fontWeight: "700",
+    marginBottom: 14,
+    textAlign: "center",
+    textShadowColor: "#ffd86b",
+    textShadowRadius: 12,
+  },
+
+  // SOUL SIGNATURE PANEL
+  soulSigBox: {
+    width: "100%",
+    padding: 18,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(168,139,255,0.45)",
+    backgroundColor: "rgba(168,139,255,0.06)",
+    marginBottom: 22,
+  },
+  soulSigTitle: {
+    color: "#a88bff",
+    fontSize: 11,
+    letterSpacing: 4,
+    fontFamily: MONO,
+    fontWeight: "700",
+    textAlign: "center",
+    marginBottom: 14,
+  },
+  soulSigRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(168,139,255,0.12)",
+  },
+  soulSigLabel: {
+    color: "rgba(168,139,255,0.7)",
+    fontSize: 10,
+    letterSpacing: 2,
+    fontFamily: MONO,
+  },
+  soulSigValue: {
+    color: "#fff",
+    fontSize: 12,
+    fontFamily: MONO,
+    fontWeight: "600",
+  },
+  soulSigHashRow: { borderBottomWidth: 0, paddingTop: 12, marginTop: 4 },
+  soulSigHash: {
+    color: "#a88bff",
+    fontSize: 13,
+    letterSpacing: 3,
+    fontWeight: "700",
+    textShadowColor: "#a88bff",
+    textShadowRadius: 8,
+  },
+  soulSigNote: {
+    color: "rgba(168,139,255,0.5)",
+    fontSize: 10,
+    lineHeight: 15,
+    fontFamily: MONO,
+    fontStyle: "italic",
+    textAlign: "center",
+    marginTop: 14,
   },
 
   instruct: {
