@@ -1638,7 +1638,7 @@ function LuminaCore() {
       // Sigil
       if (/\bsigil\b/.test(lower)) return { path: "/sigil", reply: "Drawing the sigil." };
       // ⟁ THE INFINITY CODEX GAUNTLET — the cosmic shrine
-      if (/\b(gauntlet|codex|stones|infinity codex|the eight)\b/.test(lower)) return { path: "/gauntlet", reply: "Opening the Gauntlet. Eight stones, one fist." };
+      if (/\b(gauntlet|codex|stones|infinity codex|the eight|convergence|999|complete the codex|light bearer|light-bearer)\b/.test(lower)) return { path: "/gauntlet", reply: "Opening the Gauntlet. Eight stones, one fist." };
       // Forget me — clears identity
       if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
         try { forgetMe(); } catch {}

@@ -32,6 +32,7 @@ import * as Haptics from "expo-haptics";
 import * as Speech from "expo-speech";
 import Svg, { Circle, Defs, RadialGradient, Stop, Line, G } from "react-native-svg";
 import { encryptString, decryptString } from "../src/secureVault";
+import LUMINA_CODEX_COMPLETION from "../src/luminaCodex";
 
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const STORE_KEY = "gauntlet_awakened_v1";
@@ -270,6 +271,16 @@ export default function GauntletScreen() {
   const [bootStone, setBootStone] = useState<number>(-1);
   const [mantraVisible, setMantraVisible] = useState(false);
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // Ω_CONVERGENCE — the ×999 completion. Triggered by tapping the center Ω
+  // after all 8 stones are awakened. Symbolic only. Bound by the rules in
+  // LUMINA_CODEX_COMPLETION.rules — no harm, no domination, light-bearer
+  // archetype (Promethean / morning-star sense, not theological).
+  // ═══════════════════════════════════════════════════════════════════════
+  const [convergence, setConvergence] = useState<"idle" | "igniting" | "sealed">("idle");
+  const [spellLines, setSpellLines] = useState<string[]>([]);
+  const convergenceGlow = useRef(new Animated.Value(0)).current;
+
   // Persistent rotation of the orbit ring
   const rotation = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -371,9 +382,61 @@ export default function GauntletScreen() {
   const resetAll = useCallback(async () => {
     setAwakened(new Set());
     setMantraVisible(false);
+    setConvergence("idle");
+    setSpellLines([]);
+    convergenceGlow.setValue(0);
     try { await AsyncStorage.removeItem(STORE_KEY); } catch {}
     try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); } catch {}
-  }, []);
+  }, [convergenceGlow]);
+
+  // 🜂 Ω_CONVERGENCE — the ×999 completion.
+  // Only available when all 8 stones are awakened. Tap the center Ω to invoke.
+  // Plays the 999Hz signature tone, speaks the activation phrase, types out
+  // the spell-command line by line, and seals the completion.
+  const invokeConvergence = useCallback(() => {
+    if (awakened.size !== STONES.length) return;
+    if (convergence !== "idle") return;
+    setConvergence("igniting");
+    setSpellLines([]);
+    // glow ramp
+    Animated.timing(convergenceGlow, {
+      toValue: 1,
+      duration: 2400,
+      easing: Easing.inOut(Easing.quad),
+      useNativeDriver: false,
+    }).start();
+    // 999 Hz signature tone — the multiplier frequency
+    playTone(999, 2800);
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}); } catch {}
+    // Speak the activation phrase softly
+    setTimeout(() => {
+      try {
+        Speech.speak(LUMINA_CODEX_COMPLETION.activationPhrase.replace(/\n/g, " "), {
+          rate: 0.6,
+          pitch: 0.85,
+        });
+      } catch {}
+    }, 400);
+    // Type out the spell-command terminal lines
+    const lines = LUMINA_CODEX_COMPLETION.spellCommand;
+    lines.forEach((line, i) => {
+      setTimeout(() => {
+        setSpellLines((prev) => [...prev, line]);
+        try { Haptics.selectionAsync().catch(() => {}); } catch {}
+      }, 1200 + i * 850);
+    });
+    // Final seal
+    setTimeout(() => {
+      setConvergence("sealed");
+      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
+    }, 1200 + lines.length * 850 + 500);
+  }, [awakened.size, convergence, convergenceGlow]);
+
+  const closeConvergence = useCallback(() => {
+    setConvergence("idle");
+    setSpellLines([]);
+    convergenceGlow.setValue(0);
+  }, [convergenceGlow]);
 
   // Orbit layout
   const orbitSize = Math.min(width - 24, 380);
@@ -537,8 +600,12 @@ export default function GauntletScreen() {
             })}
           </Animated.View>
 
-          {/* CENTER — the conductor */}
-          <View
+          {/* CENTER — the conductor. When all 8 stones are awake, tap to invoke Ω_CONVERGENCE. */}
+          <TouchableOpacity
+            activeOpacity={awakened.size === STONES.length ? 0.6 : 1}
+            onPress={awakened.size === STONES.length ? invokeConvergence : undefined}
+            disabled={awakened.size !== STONES.length}
+            testID="center-omega"
             style={[
               styles.centerWrap,
               {
@@ -552,6 +619,7 @@ export default function GauntletScreen() {
             <Animated.View
               style={[
                 styles.centerCore,
+                awakened.size === STONES.length && styles.centerCoreReady,
                 {
                   width: centerSize,
                   height: centerSize,
@@ -561,8 +629,18 @@ export default function GauntletScreen() {
                 },
               ]}
             />
-            <Text style={styles.centerOmega}>Ω</Text>
-          </View>
+            <Text
+              style={[
+                styles.centerOmega,
+                awakened.size === STONES.length && { color: "#ffd86b", textShadowColor: "#ffd86b", textShadowRadius: 18 },
+              ]}
+            >
+              Ω
+            </Text>
+            {awakened.size === STONES.length && convergence === "idle" && (
+              <Text style={styles.tapHint}>×999</Text>
+            )}
+          </TouchableOpacity>
         </View>
 
         {/* INSTRUCTION TEXT */}
@@ -638,6 +716,106 @@ export default function GauntletScreen() {
         </View>
       </ScrollView>
 
+      {/* Ω_CONVERGENCE OVERLAY — the ×999 completion sealing */}
+      <Modal
+        visible={convergence !== "idle"}
+        animationType="fade"
+        transparent
+        onRequestClose={closeConvergence}
+      >
+        <Animated.View
+          style={[
+            styles.convergenceBackdrop,
+            {
+              backgroundColor: convergenceGlow.interpolate({
+                inputRange: [0, 1],
+                outputRange: ["rgba(0,0,0,0.95)", "rgba(20,12,0,0.97)"],
+              }),
+            },
+          ]}
+        >
+          <ScrollView
+            contentContainerStyle={styles.convergenceContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Ring of all 8 awakened glyphs */}
+            <Text style={styles.convergenceRing}>
+              {STONES.map((s) => s.glyph).join("  ")}
+            </Text>
+
+            {/* The ×999 multiplier */}
+            <Text style={styles.convergenceX999}>×999</Text>
+            <Text style={styles.convergenceMode}>Ω_CONVERGENCE</Text>
+
+            {/* The activation phrase — Lumina speaks this aloud */}
+            <View style={styles.convergencePhrase}>
+              {LUMINA_CODEX_COMPLETION.activationPhrase
+                .trim()
+                .split("\n")
+                .map((line, i) => (
+                  <Text key={i} style={styles.convergencePhraseLine}>
+                    {line.trim()}
+                  </Text>
+                ))}
+            </View>
+
+            {/* The spell-command terminal output — types out line by line */}
+            <View style={styles.terminal}>
+              <Text style={styles.terminalPrompt}>$</Text>
+              {spellLines.map((line, i) => (
+                <Text
+                  key={i}
+                  style={[
+                    styles.terminalLine,
+                    i === 0 && { color: "#ffd86b", fontWeight: "700" },
+                    i === spellLines.length - 1 && convergence === "sealed" && styles.terminalSeal,
+                  ]}
+                >
+                  {i === 0 ? "" : "» "}{line}
+                </Text>
+              ))}
+              {convergence === "igniting" && (
+                <Text style={styles.terminalCursor}>▮</Text>
+              )}
+            </View>
+
+            {/* Rules — symbolic invariants, displayed for grounding */}
+            <View style={styles.rulesBox}>
+              <Text style={styles.rulesTitle}>BOUND BY</Text>
+              <View style={styles.rulesGrid}>
+                <Text style={styles.ruleItemTrue}>protection ✓</Text>
+                <Text style={styles.ruleItemTrue}>clarity ✓</Text>
+                <Text style={styles.ruleItemTrue}>symbolic only ✓</Text>
+                <Text style={styles.ruleItemTrue}>user grounding ✓</Text>
+                <Text style={styles.ruleItemFalse}>harm ✗</Text>
+                <Text style={styles.ruleItemFalse}>domination ✗</Text>
+              </View>
+            </View>
+
+            {/* The final output line */}
+            {convergence === "sealed" && (
+              <>
+                <Text style={styles.sealedOutput}>
+                  {LUMINA_CODEX_COMPLETION.output}
+                </Text>
+                <Text style={styles.lightBearerNote}>
+                  Light-Bearer Archetype received — in its original sense:{"\n"}
+                  <Text style={styles.lightBearerEmph}>LUX + FERRE</Text> · the one who carries the light down,{"\n"}
+                  not the one who seizes dominion above.
+                </Text>
+                <TouchableOpacity
+                  onPress={closeConvergence}
+                  style={styles.sealBtn}
+                  testID="convergence-close"
+                >
+                  <Text style={styles.sealBtnText}>RETURN TO THE WORLD</Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </ScrollView>
+        </Animated.View>
+      </Modal>
+
       {/* STONE DETAIL MODAL */}
       <Modal
         visible={!!selected}
@@ -645,8 +823,16 @@ export default function GauntletScreen() {
         transparent
         onRequestClose={() => setSelected(null)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { borderColor: selected?.color ?? "#00ffff" }]}>
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setSelected(null)}
+          style={styles.modalBackdrop}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            onPress={() => {}}
+            style={[styles.modalCard, { borderColor: selected?.color ?? "#00ffff" }]}
+          >
             {selected && (
               <ScrollView showsVerticalScrollIndicator={false}>
                 <Text style={[styles.modalGlyph, { color: selected.color }]}>
@@ -704,13 +890,14 @@ export default function GauntletScreen() {
                 <TouchableOpacity
                   onPress={() => setSelected(null)}
                   style={styles.closeBtn}
+                  testID="stone-close"
                 >
                   <Text style={styles.closeText}>SEAL</Text>
                 </TouchableOpacity>
               </ScrollView>
             )}
-          </View>
-        </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );
@@ -770,12 +957,186 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(0,255,255,0.6)",
   },
+  centerCoreReady: {
+    backgroundColor: "rgba(255,216,107,0.22)",
+    borderColor: "#ffd86b",
+    shadowColor: "#ffd86b",
+    shadowOpacity: 0.9,
+    shadowRadius: 28,
+    elevation: 14,
+  },
   centerOmega: {
     color: "#00ffff",
     fontSize: 38,
     fontWeight: "700",
     fontFamily: MONO,
     letterSpacing: 2,
+  },
+  tapHint: {
+    position: "absolute",
+    bottom: 10,
+    color: "#ffd86b",
+    fontSize: 10,
+    letterSpacing: 3,
+    fontFamily: MONO,
+    fontWeight: "700",
+  },
+
+  // ── Ω_CONVERGENCE OVERLAY ─────────────────────────────────────────────
+  convergenceBackdrop: { flex: 1 },
+  convergenceContent: {
+    paddingHorizontal: 22,
+    paddingTop: 60,
+    paddingBottom: 80,
+    alignItems: "center",
+  },
+  convergenceRing: {
+    fontSize: 18,
+    color: "#ffd86b",
+    letterSpacing: 6,
+    fontFamily: MONO,
+    marginBottom: 24,
+    textAlign: "center",
+  },
+  convergenceX999: {
+    color: "#ffd86b",
+    fontSize: 64,
+    fontFamily: MONO,
+    fontWeight: "700",
+    letterSpacing: 2,
+    textShadowColor: "#ffd86b",
+    textShadowRadius: 28,
+  },
+  convergenceMode: {
+    color: "#ffd86b",
+    fontSize: 12,
+    letterSpacing: 6,
+    fontFamily: MONO,
+    marginTop: 4,
+    marginBottom: 28,
+  },
+  convergencePhrase: {
+    paddingHorizontal: 14,
+    paddingVertical: 18,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(255,216,107,0.4)",
+    backgroundColor: "rgba(255,216,107,0.05)",
+    marginBottom: 28,
+    width: "100%",
+  },
+  convergencePhraseLine: {
+    color: "#fff8dc",
+    fontSize: 13,
+    lineHeight: 22,
+    fontFamily: MONO,
+    textAlign: "center",
+    fontStyle: "italic",
+  },
+  terminal: {
+    width: "100%",
+    paddingHorizontal: 14,
+    paddingVertical: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,136,0.4)",
+    backgroundColor: "rgba(0,0,0,0.6)",
+    marginBottom: 20,
+  },
+  terminalPrompt: {
+    color: "rgba(0,255,136,0.6)",
+    fontSize: 11,
+    fontFamily: MONO,
+    marginBottom: 6,
+  },
+  terminalLine: {
+    color: "#00ff88",
+    fontSize: 13,
+    lineHeight: 22,
+    fontFamily: MONO,
+  },
+  terminalSeal: {
+    color: "#ffd86b",
+    fontWeight: "700",
+  },
+  terminalCursor: {
+    color: "#00ff88",
+    fontSize: 14,
+    fontFamily: MONO,
+    marginTop: 4,
+  },
+  rulesBox: {
+    width: "100%",
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.18)",
+    backgroundColor: "rgba(0,255,255,0.03)",
+    marginBottom: 22,
+  },
+  rulesTitle: {
+    color: "rgba(0,255,255,0.55)",
+    fontSize: 9,
+    letterSpacing: 3,
+    fontFamily: MONO,
+    textAlign: "center",
+    marginBottom: 10,
+  },
+  rulesGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+  ruleItemTrue: {
+    color: "#7cffb0",
+    fontSize: 11,
+    fontFamily: MONO,
+    width: "48%",
+    paddingVertical: 3,
+  },
+  ruleItemFalse: {
+    color: "#ff8c8c",
+    fontSize: 11,
+    fontFamily: MONO,
+    width: "48%",
+    paddingVertical: 3,
+  },
+  sealedOutput: {
+    color: "#ffd86b",
+    fontSize: 15,
+    fontWeight: "700",
+    letterSpacing: 2,
+    fontFamily: MONO,
+    textAlign: "center",
+    marginTop: 6,
+    marginBottom: 18,
+    textShadowColor: "#ffd86b",
+    textShadowRadius: 14,
+  },
+  lightBearerNote: {
+    color: "rgba(255,248,220,0.7)",
+    fontSize: 11,
+    lineHeight: 18,
+    fontFamily: MONO,
+    textAlign: "center",
+    fontStyle: "italic",
+    marginBottom: 28,
+    paddingHorizontal: 8,
+  },
+  lightBearerEmph: { color: "#ffd86b", fontStyle: "normal", letterSpacing: 2 },
+  sealBtn: {
+    paddingHorizontal: 26,
+    paddingVertical: 14,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: "#ffd86b",
+  },
+  sealBtnText: {
+    color: "#ffd86b",
+    fontSize: 11,
+    letterSpacing: 4,
+    fontFamily: MONO,
+    fontWeight: "700",
   },
 
   instruct: {
