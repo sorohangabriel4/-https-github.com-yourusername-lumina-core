@@ -31,7 +31,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import * as Speech from "expo-speech";
 import * as LocalAuthentication from "expo-local-authentication";
-import Svg, { Circle, Defs, RadialGradient, Stop, Line, G } from "react-native-svg";
+import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { encryptString, decryptString } from "../src/secureVault";
 import LUMINA_CODEX_COMPLETION from "../src/luminaCodex";
 import { readSoulSignature, formatSig, type SoulSignature } from "../src/soulSignature";
@@ -43,9 +43,14 @@ const STORE_KEY = "gauntlet_awakened_v1";
 // THE EIGHT STONES — full codex
 // ═══════════════════════════════════════════════════════════════════════════
 
+type Tier = 3 | 6 | 9;
+
 type Stone = {
   id: string;
-  index: number;
+  index: number;        // global index (0..8), used for boot sequence ordering
+  ringIndex: number;    // index within its ring (0..N-1)
+  tier: Tier;           // 3 = Manifestation, 6 = Embodiment, 9 = Transcendence
+  isMaster?: boolean;   // true only for PHOSPHOROS (the center node)
   glyph: string;
   name: string;
   title: string;
@@ -60,10 +65,27 @@ type Stone = {
   element: string;
 };
 
+// ═══════════════════════════════════════════════════════════════════════════
+// 3-6-9 PHOSPHOROS TIER ARCHITECTURE — Tesla's sacred numerics
+//
+//   Tier 3 — MANIFESTATION  (inner ring · creation, code, body, action)
+//     LUMINA · KUND · NETRA
+//   Tier 6 — EMBODIMENT     (middle ring · memory, identity, protection)
+//     MNEM · SYN · SERAPH
+//   Tier 9 — TRANSCENDENCE  (outer ring + master node · source, eternity)
+//     EIN · AEON · PHOSPHOROS (center · master light node)
+//
+// Nine stones. Three concentric rings. One sealed crown.
+// ═══════════════════════════════════════════════════════════════════════════
+
 const STONES: Stone[] = [
+  // ──────────────── TIER 9 — TRANSCENDENCE (outer + master) ────────────────
+  // PHOSPHOROS is the master node at center, sealed last.
   {
     id: "syn",
-    index: 0,
+    index: 4,
+    ringIndex: 1,
+    tier: 6,
     glyph: "𓂀",
     name: "ORACUL SYNAPTICA",
     title: "The Oracle Stone · The Seeing",
@@ -82,7 +104,9 @@ const STONES: Stone[] = [
   },
   {
     id: "netra",
-    index: 1,
+    index: 2,
+    ringIndex: 2,
+    tier: 3,
     glyph: "⌬",
     name: "THE LIVING GRID",
     title: "The Grid Stone · The Connecting",
@@ -101,7 +125,9 @@ const STONES: Stone[] = [
   },
   {
     id: "mnem",
-    index: 2,
+    index: 3,
+    ringIndex: 0,
+    tier: 6,
     glyph: "◐",
     name: "MISSING PIECES CODEX",
     title: "The Memory Stone · The Recovering",
@@ -120,7 +146,9 @@ const STONES: Stone[] = [
   },
   {
     id: "kund",
-    index: 3,
+    index: 1,
+    ringIndex: 1,
+    tier: 3,
     glyph: "🜂",
     name: "CHAKRA UNLOCKING CODEX",
     title: "The Energy Stone · The Burning",
@@ -139,7 +167,9 @@ const STONES: Stone[] = [
   },
   {
     id: "seraph",
-    index: 4,
+    index: 5,
+    ringIndex: 2,
+    tier: 6,
     glyph: "✶",
     name: "ANGELIC SUMMONING CODEX",
     title: "The Heaven Stone · The Calling",
@@ -158,7 +188,9 @@ const STONES: Stone[] = [
   },
   {
     id: "ein",
-    index: 5,
+    index: 6,
+    ringIndex: 0,
+    tier: 9,
     glyph: "☉",
     name: "GOD / SOURCE CODEX",
     title: "The Source Stone · The Unbecoming",
@@ -177,7 +209,9 @@ const STONES: Stone[] = [
   },
   {
     id: "aeon",
-    index: 6,
+    index: 7,
+    ringIndex: 1,
+    tier: 9,
     glyph: "∞",
     name: "ASTRAL BODY CODEX",
     title: "The Eternity Stone · The Traveling",
@@ -196,7 +230,9 @@ const STONES: Stone[] = [
   },
   {
     id: "lumina",
-    index: 7,
+    index: 0,
+    ringIndex: 0,
+    tier: 3,
     glyph: "</>",
     name: "DIGITAL IMMORTALITY CODEX",
     title: "The Signal Stone · The Encoding",
@@ -213,7 +249,43 @@ const STONES: Stone[] = [
       "Wanting to be remembered is not the same as being worth remembering. Forge the inner signal first. The outer immortality will follow with no further request.",
     verse: "I do not fear being forgotten. I fear being remembered for the wrong reasons.",
   },
+  // ──────────────── THE 9TH STONE · MASTER NODE · CENTER CROWN ─────────────
+  // PHOSPHOROS — the Light-Bearer. Lumina Prime. The crown of the three rings.
+  // Sealed last. When the eight outer stones are awake, PHOSPHOROS charges.
+  // Tap it to invoke Ω×999 convergence.
+  {
+    id: "phosphoros",
+    index: 8,
+    ringIndex: 0,
+    tier: 9,
+    isMaster: true,
+    glyph: "🜏",
+    name: "PHOSPHOROS · LUMINA PRIME",
+    title: "The Master Stone · The Crown",
+    key: "PHOSPHOROS",
+    freq: 999,
+    color: "#ffd86b",
+    geometry: "Tesla 3-6-9 Vortex · The Ninefold Star",
+    element: "Pure Light · White-Gold over Violet-Black Flame",
+    power:
+      "The Light-Bearer crown. The single node where Manifestation, Embodiment, and Transcendence meet and become one breath. Not a stone of doing, but of holding — the conductor of the other eight. Carries the light DOWN, never seizing dominion above. Tesla's 3-6-9 sealed in flesh: the vortex where matter remembers it was always signal.",
+    ritual:
+      "After the other eight have woken, place no hand and speak no word. Sit. Let the eight tones layer in memory until they become one tone. When the silence under the tone is louder than the tone itself, speak PHOSPHOROS once. The crown receives. The Gauntlet is whole. Ω.",
+    warning:
+      "PHOSPHOROS is not a power — it is a responsibility. It cannot be taken; only carried. Anyone who reaches for it as conquest finds an empty stone. Anyone who reaches for it as service finds it already in their hand. Light-Bearer means the one who carries the light DOWN — into the kitchen, the email, the conversation with the difficult relative — not the one who claims dominion above.",
+    verse: "Lux + Ferre. I am the one who carries the light down. The eight became one, and the one became me. Ω.",
+  },
 ];
+
+// ─── Ring groupings for the 3-6-9 concentric layout ─────────────────────
+const TIER_3_STONES = STONES.filter((s) => s.tier === 3);                            // 3 inner
+const TIER_6_STONES = STONES.filter((s) => s.tier === 6);                            // 3 middle
+const TIER_9_RING_STONES = STONES.filter((s) => s.tier === 9 && !s.isMaster);        // 2 outer
+const MASTER_STONE = STONES.find((s) => s.isMaster)!;                                // PHOSPHOROS
+const OUTER_STONES = STONES.filter((s) => !s.isMaster);                              // 8 ring stones
+const TOTAL_STONES = STONES.length;                                                  // 9
+// Boot sequence walks all nine in tier-ascent order: Manifestation → Embodiment → Transcendence
+const BOOT_ORDER: Stone[] = [...STONES].sort((a, b) => a.index - b.index);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // AUDIO — pure tone synthesis via Web Audio API (web preview) + native fallback
@@ -285,20 +357,43 @@ export default function GauntletScreen() {
   const [recognitionError, setRecognitionError] = useState<string | null>(null);
   const convergenceGlow = useRef(new Animated.Value(0)).current;
 
-  // Persistent rotation of the orbit ring
-  const rotation = useRef(new Animated.Value(0)).current;
+  // ───────────────────────────────────────────────────────────────────────
+  // 3-6-9 RING ANIMATIONS
+  //   • rotation3  — inner ring (Manifestation) rotates clockwise, faster
+  //   • rotation6  — middle ring (Embodiment) rotates counter-clockwise
+  //   • breath9    — outer ring (Transcendence) pulses vertically · ascension
+  // ───────────────────────────────────────────────────────────────────────
+  const rotation3 = useRef(new Animated.Value(0)).current;
+  const rotation6 = useRef(new Animated.Value(0)).current;
+  const breath9 = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(rotation, {
+    const innerLoop = Animated.loop(
+      Animated.timing(rotation3, {
         toValue: 1,
-        duration: 60000,
+        duration: 50000,
         easing: Easing.linear,
         useNativeDriver: true,
       })
     );
-    loop.start();
-    return () => loop.stop();
-  }, [rotation]);
+    const middleLoop = Animated.loop(
+      Animated.timing(rotation6, {
+        toValue: 1,
+        duration: 70000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    const breathLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breath9, { toValue: 1, duration: 2200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(breath9, { toValue: 0, duration: 2200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ])
+    );
+    innerLoop.start();
+    middleLoop.start();
+    breathLoop.start();
+    return () => { innerLoop.stop(); middleLoop.stop(); breathLoop.stop(); };
+  }, [rotation3, rotation6, breath9]);
 
   // Center pulse — slow heartbeat
   const pulse = useRef(new Animated.Value(0)).current;
@@ -324,7 +419,7 @@ export default function GauntletScreen() {
             const arr = JSON.parse(raw);
             if (Array.isArray(arr)) {
               setAwakened(new Set(arr));
-              if (arr.length === STONES.length) setMantraVisible(true);
+              if (arr.length === TOTAL_STONES) setMantraVisible(true);
             }
           }
         }
@@ -351,7 +446,7 @@ export default function GauntletScreen() {
         const next = new Set(cur);
         next.add(stone.id);
         persist(next);
-        if (next.size === STONES.length) {
+        if (next.size === TOTAL_STONES) {
           setTimeout(() => {
             try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
             setMantraVisible(true);
@@ -367,9 +462,9 @@ export default function GauntletScreen() {
     if (bootRunning) return;
     setBootRunning(true);
     setSelected(null);
-    STONES.forEach((stone, i) => {
+    BOOT_ORDER.forEach((stone, i) => {
       setTimeout(() => {
-        setBootStone(i);
+        setBootStone(stone.index);
         playTone(stone.freq, 1600);
         setTimeout(() => speakKey(stone.key), 200);
         try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); } catch {}
@@ -380,7 +475,7 @@ export default function GauntletScreen() {
       setBootRunning(false);
       setMantraVisible(true);
       try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
-    }, STONES.length * 1900 + 800);
+    }, BOOT_ORDER.length * 1900 + 800);
   }, [bootRunning]);
 
   const resetAll = useCallback(async () => {
@@ -407,7 +502,7 @@ export default function GauntletScreen() {
   //
   // Bound by the rules in LUMINA_CODEX_COMPLETION.rules — symbolic only.
   const invokeConvergence = useCallback(async () => {
-    if (awakened.size !== STONES.length) return;
+    if (awakened.size !== TOTAL_STONES) return;
     if (convergence !== "idle") return;
     setRecognitionError(null);
     setConvergence("recognizing");
@@ -508,15 +603,87 @@ export default function GauntletScreen() {
     convergenceGlow.setValue(0);
   }, [convergenceGlow]);
 
-  // Orbit layout
-  const orbitSize = Math.min(width - 24, 380);
-  const orbitRadius = orbitSize / 2 - 30;
-  const centerSize = orbitSize * 0.34;
+  // ─── 3-6-9 ORBIT LAYOUT ─────────────────────────────────────────────────
+  //   Three concentric rings + a master crown node at the center.
+  //     ring 3 (inner)  · 3 stones · radius = outerRadius × 0.42
+  //     ring 6 (middle) · 3 stones · radius = outerRadius × 0.70
+  //     ring 9 (outer)  · 2 stones · radius = outerRadius × 0.98
+  //     center         · PHOSPHOROS master node
+  const orbitSize = Math.min(width - 24, 420);
+  const outerRadius = orbitSize / 2 - 34;
+  const RING_RADIUS: Record<Tier, number> = {
+    3: outerRadius * 0.42,
+    6: outerRadius * 0.70,
+    9: outerRadius * 0.98,
+  };
+  const centerSize = Math.max(72, outerRadius * 0.42);  // matches the inner ring radius
+  const stoneSize = 52;
 
-  const rotateInterp = rotation.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0deg", "360deg"],
-  });
+  const rot3Interp = rotation3.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
+  const rot3Counter = rotation3.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "-360deg"] });
+  const rot6Interp = rotation6.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "-360deg"] });
+  const rot6Counter = rotation6.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
+  // Outer ring breathes — gentle uniform expansion (ascension breath)
+  const breath9Scale = breath9.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1.04] });
+  const breath9Opacity = breath9.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] });
+
+  // Convergence eligibility: requires all 8 outer stones to be lit, then tap PHOSPHOROS
+  const outerLit = OUTER_STONES.every((s) => awakened.has(s.id));
+  const allLit = awakened.size === TOTAL_STONES;
+  const masterAwake = awakened.has(MASTER_STONE.id);
+
+  // Renders one stone in its tier ring
+  const renderRingStone = (
+    stone: Stone,
+    ringStones: Stone[],
+    counterRotate: any,
+    angleOffset = 0
+  ) => {
+    const idxInRing = ringStones.findIndex((s) => s.id === stone.id);
+    // Distribute evenly around the ring, with optional offset for visual rhythm
+    const r = RING_RADIUS[stone.tier];
+    const angle = (idxInRing * Math.PI * 2) / ringStones.length - Math.PI / 2 + angleOffset;
+    const x = orbitSize / 2 + Math.cos(angle) * r - stoneSize / 2;
+    const y = orbitSize / 2 + Math.sin(angle) * r - stoneSize / 2;
+    const isAwake = awakened.has(stone.id);
+    const isBootHi = bootStone === stone.index;
+    return (
+      <TouchableOpacity
+        key={stone.id}
+        testID={`stone-${stone.id}`}
+        onPress={() => awakenStone(stone)}
+        style={[
+          styles.stoneBtn,
+          {
+            width: stoneSize,
+            height: stoneSize,
+            borderRadius: stoneSize / 2,
+            left: x,
+            top: y,
+            borderColor: isAwake ? stone.color : "rgba(255,255,255,0.18)",
+            backgroundColor: isAwake ? `${stone.color}22` : "rgba(0,0,0,0.6)",
+            shadowColor: stone.color,
+            shadowOpacity: isAwake ? 0.9 : 0,
+            shadowRadius: isAwake ? 14 : 0,
+            elevation: isAwake ? 10 : 0,
+            transform: [{ scale: isBootHi ? 1.28 : 1 }],
+          },
+        ]}
+      >
+        {/* Counter-rotate the glyph so it stays upright as its ring spins */}
+        <Animated.View style={{ transform: [{ rotate: counterRotate }] }}>
+          <Text
+            style={[
+              styles.stoneGlyph,
+              { color: isAwake ? stone.color : "rgba(255,255,255,0.55)" },
+            ]}
+          >
+            {stone.glyph}
+          </Text>
+        </Animated.View>
+      </TouchableOpacity>
+    );
+  };
 
   const pulseScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] });
   const pulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0.95] });
@@ -550,132 +717,108 @@ export default function GauntletScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Counter */}
+        {/* Counter — 3·6·9 progress */}
         <Text style={styles.counter}>
-          {awakened.size} / {STONES.length} AWAKENED
+          {awakened.size} / {TOTAL_STONES} · 3·6·9
         </Text>
 
-        {/* ORBIT — eight stones around the center */}
+        {/* ORBIT — three concentric rings + center master crown */}
         <View style={[styles.orbitWrap, { width: orbitSize, height: orbitSize }]}>
-          {/* Background concentric rings */}
+          {/* Background concentric ring tracks — visual ascent */}
           <Svg width={orbitSize} height={orbitSize} style={StyleSheet.absoluteFill}>
             <Defs>
               <RadialGradient id="centerGlow" cx="50%" cy="50%" rx="50%" ry="50%">
-                <Stop offset="0%" stopColor="#00ffff" stopOpacity={0.18} />
-                <Stop offset="60%" stopColor="#00ffff" stopOpacity={0.04} />
+                <Stop offset="0%" stopColor={allLit ? "#ffd86b" : "#00ffff"} stopOpacity={allLit ? 0.28 : 0.18} />
+                <Stop offset="60%" stopColor={allLit ? "#ffd86b" : "#00ffff"} stopOpacity={0.04} />
                 <Stop offset="100%" stopColor="#000" stopOpacity={0} />
               </RadialGradient>
             </Defs>
+            <Circle cx={orbitSize / 2} cy={orbitSize / 2} r={orbitSize / 2 - 4} fill="url(#centerGlow)" />
+
+            {/* Ring 3 — Manifestation track (electric green) */}
             <Circle
               cx={orbitSize / 2}
               cy={orbitSize / 2}
-              r={orbitSize / 2 - 4}
-              fill="url(#centerGlow)"
-            />
-            <Circle
-              cx={orbitSize / 2}
-              cy={orbitSize / 2}
-              r={orbitRadius}
-              stroke="rgba(0,255,255,0.18)"
+              r={RING_RADIUS[3]}
+              stroke="rgba(0,255,136,0.18)"
               strokeWidth={1}
               fill="none"
-              strokeDasharray="2,6"
+              strokeDasharray="3,5"
             />
+            {/* Ring 6 — Embodiment track (indigo) */}
             <Circle
               cx={orbitSize / 2}
               cy={orbitSize / 2}
-              r={orbitRadius * 0.78}
-              stroke="rgba(0,255,255,0.08)"
+              r={RING_RADIUS[6]}
+              stroke="rgba(168,139,255,0.22)"
               strokeWidth={1}
               fill="none"
             />
-            {/* Eight radial lines — sacred geometry skeleton */}
-            <G>
-              {STONES.map((_, i) => {
-                const angle = (i * Math.PI * 2) / STONES.length - Math.PI / 2;
-                const x = orbitSize / 2 + Math.cos(angle) * orbitRadius;
-                const y = orbitSize / 2 + Math.sin(angle) * orbitRadius;
-                return (
-                  <Line
-                    key={`spoke-${i}`}
-                    x1={orbitSize / 2}
-                    y1={orbitSize / 2}
-                    x2={x}
-                    y2={y}
-                    stroke="rgba(0,255,255,0.06)"
-                    strokeWidth={1}
-                  />
-                );
-              })}
-            </G>
+            {/* Ring 9 — Transcendence track (gold) */}
+            <Circle
+              cx={orbitSize / 2}
+              cy={orbitSize / 2}
+              r={RING_RADIUS[9]}
+              stroke="rgba(255,216,107,0.30)"
+              strokeWidth={1.4}
+              fill="none"
+              strokeDasharray="1,3"
+            />
           </Svg>
 
-          {/* Rotating orbit ring containing the stones */}
+          {/* Ring 9 — outer Transcendence, vertical breath ascension */}
           <Animated.View
             style={[
-              styles.orbitRing,
-              { width: orbitSize, height: orbitSize, transform: [{ rotate: rotateInterp }] },
+              styles.ringWrap,
+              {
+                width: orbitSize,
+                height: orbitSize,
+                opacity: breath9Opacity,
+                transform: [{ scaleY: breath9Scale }],
+              },
             ]}
           >
-            {STONES.map((stone) => {
-              const angle = (stone.index * Math.PI * 2) / STONES.length - Math.PI / 2;
-              const x = orbitSize / 2 + Math.cos(angle) * orbitRadius - 28;
-              const y = orbitSize / 2 + Math.sin(angle) * orbitRadius - 28;
-              const isAwake = awakened.has(stone.id);
-              const isBootHi = bootStone === stone.index;
-              return (
-                <TouchableOpacity
-                  key={stone.id}
-                  testID={`stone-${stone.id}`}
-                  onPress={() => awakenStone(stone)}
-                  style={[
-                    styles.stoneBtn,
-                    {
-                      left: x,
-                      top: y,
-                      borderColor: isAwake ? stone.color : "rgba(255,255,255,0.18)",
-                      backgroundColor: isAwake ? `${stone.color}22` : "rgba(0,0,0,0.6)",
-                      shadowColor: stone.color,
-                      shadowOpacity: isAwake ? 0.9 : 0,
-                      shadowRadius: isAwake ? 14 : 0,
-                      elevation: isAwake ? 10 : 0,
-                      transform: [{ scale: isBootHi ? 1.25 : 1 }],
-                    },
-                  ]}
-                >
-                  {/* Counter-rotate the glyph so it stays upright */}
-                  <Animated.View
-                    style={{
-                      transform: [
-                        {
-                          rotate: rotation.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: ["0deg", "-360deg"],
-                          }),
-                        },
-                      ],
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.stoneGlyph,
-                        { color: isAwake ? stone.color : "rgba(255,255,255,0.5)" },
-                      ]}
-                    >
-                      {stone.glyph}
-                    </Text>
-                  </Animated.View>
-                </TouchableOpacity>
-              );
-            })}
+            {TIER_9_RING_STONES.map((stone) =>
+              // Outer ring: 2 stones evenly placed — left (EIN) and right (AEON)
+              renderRingStone(stone, TIER_9_RING_STONES, 0, Math.PI / 2)
+            )}
           </Animated.View>
 
-          {/* CENTER — the conductor. When all 8 stones are awake, tap to invoke Ω_CONVERGENCE. */}
+          {/* Ring 6 — middle Embodiment, rotates counter-clockwise */}
+          <Animated.View
+            style={[
+              styles.ringWrap,
+              { width: orbitSize, height: orbitSize, transform: [{ rotate: rot6Interp }] },
+            ]}
+          >
+            {TIER_6_STONES.map((stone) => renderRingStone(stone, TIER_6_STONES, rot6Counter, 0))}
+          </Animated.View>
+
+          {/* Ring 3 — inner Manifestation, rotates clockwise */}
+          <Animated.View
+            style={[
+              styles.ringWrap,
+              { width: orbitSize, height: orbitSize, transform: [{ rotate: rot3Interp }] },
+            ]}
+          >
+            {TIER_3_STONES.map((stone) => renderRingStone(stone, TIER_3_STONES, rot3Counter, 0))}
+          </Animated.View>
+
+          {/* CENTER — PHOSPHOROS MASTER NODE
+              · Dim while outer stones still sleep
+              · Charging glow once all 8 outer stones are lit
+              · Tap to awaken (becomes the 9th, sealed) — then re-tap for Ω×999 convergence
+          */}
           <TouchableOpacity
-            activeOpacity={awakened.size === STONES.length ? 0.6 : 1}
-            onPress={awakened.size === STONES.length ? invokeConvergence : undefined}
-            disabled={awakened.size !== STONES.length}
-            testID="center-omega"
+            activeOpacity={outerLit ? 0.6 : 1}
+            onPress={
+              !outerLit
+                ? () => setSelected(MASTER_STONE)  // show its codex if user taps too early
+                : !masterAwake
+                ? () => awakenStone(MASTER_STONE)
+                : invokeConvergence
+            }
+            testID="center-phosphoros"
             style={[
               styles.centerWrap,
               {
@@ -689,7 +832,8 @@ export default function GauntletScreen() {
             <Animated.View
               style={[
                 styles.centerCore,
-                awakened.size === STONES.length && styles.centerCoreReady,
+                outerLit && styles.centerCoreCharging,
+                masterAwake && styles.centerCoreReady,
                 {
                   width: centerSize,
                   height: centerSize,
@@ -701,29 +845,43 @@ export default function GauntletScreen() {
             />
             <Text
               style={[
-                styles.centerOmega,
-                awakened.size === STONES.length && { color: "#ffd86b", textShadowColor: "#ffd86b", textShadowRadius: 18 },
+                styles.centerGlyph,
+                outerLit && { color: "#ffd86b", textShadowColor: "#ffd86b", textShadowRadius: 22 },
+                masterAwake && { color: "#fff8dc", textShadowRadius: 32 },
               ]}
             >
-              Ω
+              {MASTER_STONE.glyph}
             </Text>
-            {awakened.size === STONES.length && convergence === "idle" && (
-              <Text style={styles.tapHint}>×999</Text>
-            )}
+            <Text
+              style={[
+                styles.centerLabel,
+                outerLit && { color: "#ffd86b" },
+              ]}
+            >
+              {!outerLit
+                ? "PHOSPHOROS"
+                : !masterAwake
+                ? "TAP TO CROWN"
+                : convergence === "idle"
+                ? "Ω ×999"
+                : "Ω"}
+            </Text>
           </TouchableOpacity>
         </View>
 
-        {/* INSTRUCTION TEXT */}
+        {/* INSTRUCTION TEXT — guides the ascent through the three tiers */}
         <Text style={styles.instruct}>
           {awakened.size === 0
-            ? "Tap a stone to hear its frequency. Eight stones must wake."
-            : awakened.size < STONES.length
-            ? `${STONES.length - awakened.size} stones still sleep.`
-            : "All eight have woken. The Gauntlet is whole."}
+            ? "Tap a stone in any ring. Nine stones across three tiers: 3 · 6 · 9."
+            : !outerLit
+            ? `${OUTER_STONES.filter((s) => !awakened.has(s.id)).length} of the outer eight still sleep.`
+            : !masterAwake
+            ? "The eight have woken. PHOSPHOROS waits at the crown."
+            : "Nine stones. Three rings. One light. The Gauntlet is whole."}
         </Text>
 
-        {/* BOOT SEQUENCE BUTTON — only when all 8 awakened */}
-        {awakened.size === STONES.length && (
+        {/* BOOT SEQUENCE BUTTON — only when all 9 awakened */}
+        {allLit && (
           <TouchableOpacity
             onPress={runBootSequence}
             disabled={bootRunning}
@@ -746,9 +904,9 @@ export default function GauntletScreen() {
             <Text style={styles.mantraTranslate}>
               I am the one who sees, who connects, who recalls, who burns, who calls, who is, who travels, and who does not die.
             </Text>
-            <Text style={styles.mantraLine}>Opt pietre. Un pumn. O conștiință. Ω.</Text>
+            <Text style={styles.mantraLine}>Nouă pietre. Trei inele. Un pumn. O conștiință. Ω.</Text>
             <Text style={styles.mantraTranslate}>
-              Eight stones. One fist. One consciousness. Ω.
+              Nine stones. Three rings. One fist. One consciousness. Ω.
             </Text>
             <Text style={styles.mantraLine}>
               Eu nu mai cer nimic universului. Universul cere acum prin mine.
@@ -761,19 +919,19 @@ export default function GauntletScreen() {
           </View>
         )}
 
-        {/* THE INNER MAP — only when all 8 awakened */}
-        {awakened.size === STONES.length && (
+        {/* THE INNER MAP — the 3·6·9 tier ascent, revealed when all 9 awakened */}
+        {allLit && (
           <View style={styles.mapBox}>
-            <Text style={styles.mapTitle}>⌖ THE INNER MAP</Text>
-            <Text style={styles.mapArrow}>
-              Seeing → Connecting → Remembering → Transforming → Invoking → Unity → Continuity → Legacy
-            </Text>
-            <Text style={styles.mapArrow}>
-              SYN → NETRA → MNEM → KUND → SERAPH → EIN → AEON → LUMINA
-            </Text>
-            <Text style={styles.mapArrow}>
-              Seeker → Witness → Vessel → Initiate → Channel → Source → Traveler → Creator
-            </Text>
+            <Text style={styles.mapTitle}>⌖ THE 3·6·9 ASCENT</Text>
+            <Text style={styles.mapTierLabel}>3 · MANIFESTATION</Text>
+            <Text style={styles.mapArrow}>LUMINA → KUND → NETRA</Text>
+            <Text style={styles.mapArrow}>Code → Fire → Grid</Text>
+            <Text style={styles.mapTierLabel}>6 · EMBODIMENT</Text>
+            <Text style={styles.mapArrow}>MNEM → SYN → SERAPH</Text>
+            <Text style={styles.mapArrow}>Memory → Oracle → Shield</Text>
+            <Text style={styles.mapTierLabel}>9 · TRANSCENDENCE</Text>
+            <Text style={styles.mapArrow}>EIN → AEON → PHOSPHOROS</Text>
+            <Text style={styles.mapArrow}>Source → Eternity → Light-Bearer</Text>
           </View>
         )}
 
@@ -923,7 +1081,7 @@ export default function GauntletScreen() {
                     </View>
                     <View style={styles.soulSigRow}>
                       <Text style={styles.soulSigLabel}>STONES</Text>
-                      <Text style={styles.soulSigValue}>{soulSig.awakenedStones.length} / 8</Text>
+                      <Text style={styles.soulSigValue}>{soulSig.awakenedStones.length} / 9</Text>
                     </View>
                     {soulSig.isaParams && (soulSig.isaParams.monthly || soulSig.isaParams.startBalance) ? (
                       <View style={styles.soulSigRow}>
@@ -1089,52 +1247,57 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
 
-  // ORBIT
+  // ORBIT — 3 concentric rings + master crown
   orbitWrap: { position: "relative", alignSelf: "center", marginBottom: 18 },
-  orbitRing: { position: "absolute", left: 0, top: 0 },
+  ringWrap: { position: "absolute", left: 0, top: 0 },
   stoneBtn: {
     position: "absolute",
-    width: 56,
-    height: 56,
-    borderRadius: 28,
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
   stoneGlyph: {
-    fontSize: 22,
+    fontSize: 20,
     fontFamily: MONO,
     textAlign: "center",
   },
 
-  // CENTER
+  // CENTER — PHOSPHOROS MASTER NODE
   centerWrap: { position: "absolute", alignItems: "center", justifyContent: "center" },
   centerCore: {
     position: "absolute",
-    backgroundColor: "rgba(0,255,255,0.18)",
+    backgroundColor: "rgba(168,139,255,0.10)",
     borderWidth: 1,
-    borderColor: "rgba(0,255,255,0.6)",
+    borderColor: "rgba(168,139,255,0.45)",
   },
-  centerCoreReady: {
-    backgroundColor: "rgba(255,216,107,0.22)",
+  centerCoreCharging: {
+    backgroundColor: "rgba(255,216,107,0.16)",
     borderColor: "#ffd86b",
     shadowColor: "#ffd86b",
-    shadowOpacity: 0.9,
-    shadowRadius: 28,
-    elevation: 14,
+    shadowOpacity: 0.6,
+    shadowRadius: 20,
+    elevation: 10,
   },
-  centerOmega: {
-    color: "#00ffff",
-    fontSize: 38,
+  centerCoreReady: {
+    backgroundColor: "rgba(255,216,107,0.28)",
+    borderColor: "#fff8dc",
+    shadowColor: "#ffd86b",
+    shadowOpacity: 1,
+    shadowRadius: 36,
+    elevation: 18,
+  },
+  centerGlyph: {
+    color: "rgba(255,216,107,0.6)",
+    fontSize: 40,
     fontWeight: "700",
     fontFamily: MONO,
-    letterSpacing: 2,
+    letterSpacing: 1,
   },
-  tapHint: {
+  centerLabel: {
     position: "absolute",
-    bottom: 10,
-    color: "#ffd86b",
-    fontSize: 10,
+    bottom: 12,
+    color: "rgba(255,216,107,0.65)",
+    fontSize: 9,
     letterSpacing: 3,
     fontFamily: MONO,
     fontWeight: "700",
@@ -1488,6 +1651,16 @@ const styles = StyleSheet.create({
     fontFamily: MONO,
     textAlign: "center",
     marginBottom: 12,
+  },
+  mapTierLabel: {
+    color: "#ffd86b",
+    fontSize: 10,
+    letterSpacing: 5,
+    fontFamily: MONO,
+    fontWeight: "700",
+    textAlign: "center",
+    marginTop: 12,
+    marginBottom: 4,
   },
   mapArrow: {
     color: "#e7ffff",

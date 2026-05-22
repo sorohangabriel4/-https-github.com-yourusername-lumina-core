@@ -758,7 +758,7 @@ function LuminaCore() {
         setSoulSigHash(sig.signatureHash);
         setSoulSigName(sig.name);
         setAwakenedCount(sig.awakenedStones.length);
-        const sealed = sig.awakenedStones.length === 8;
+        const sealed = sig.awakenedStones.length === 9;
         setConvergenceSealed(sealed);
         // 🜂 X999 auto-bump — once you've sealed Ω_CONVERGENCE, Lumina's
         //    verbosity defaults to EXPANSIVE permanently. The work is done.

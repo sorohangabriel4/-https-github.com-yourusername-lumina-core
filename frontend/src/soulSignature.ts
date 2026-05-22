@@ -183,7 +183,7 @@ export function formatSig(sig: SoulSignature): {
   const cryptoLine = sig.cryptoParams && sig.cryptoParams.netWorth
     ? `CRYPTO SLEEVE: ${(sig.cryptoParams.cryptoPct ?? 0).toFixed(0)}% of £${(sig.cryptoParams.netWorth ?? 0).toLocaleString("en-GB")}`
     : null;
-  const stonesLine = `STONES: ${sig.awakenedStones.length} / 8 sealed`;
+  const stonesLine = `STONES: ${sig.awakenedStones.length} / 9 sealed`;
 
   return { identityLine, exchangeLine, bondLine, wealthLine, cryptoLine, stonesLine };
 }
