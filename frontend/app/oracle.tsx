@@ -77,12 +77,7 @@ export default function OracleScreen() {
             mediaPlaybackRequiresUserAction={false}
           />
         )}
-        {loading ? (
-          <View style={styles.loaderOverlay} pointerEvents="none">
-            <ActivityIndicator color={SKY} size="small" />
-            <Text style={styles.loaderText}>oracle awakening</Text>
-          </View>
-        ) : null}
+        {/* No loader overlay — Surface OS has its own internal loading states */}
       </View>
     </SafeAreaView>
   );

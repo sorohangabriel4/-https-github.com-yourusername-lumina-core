@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lumina Gabriel // Surface OS</title>
+    <title>Lumina // Surface OS [DEFENDER]</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -12,11 +12,13 @@
                     colors: {
                         void: '#030712',
                         oracle: { glow: 'var(--oracle-glow, #e0f2fe)', base: 'var(--oracle-base, #38bdf8)', deep: 'var(--oracle-deep, #0369a1)' },
-                        omega: { base: '#fbbf24', deep: '#b45309', glow: '#fef3c7' }
+                        omega: { base: '#fbbf24', deep: '#b45309', glow: '#fef3c7' },
+                        aegis: { base: '#10b981', deep: '#047857', glow: '#d1fae5' }
                     },
                     animation: {
                         'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
                         'spin-slow': 'spin 12s linear infinite',
+                        'radar-sweep': 'radar 2s linear infinite',
                     }
                 }
             }
@@ -36,7 +38,6 @@
             background-image: radial-gradient(circle at 50% 50%, var(--bg-grad-1) 0%, var(--bg-grad-2) 70%);
             transition: all 0.5s ease;
         }
-        /* Desktop Mode Glassmorphism */
         .glass-panel {
             background: rgba(3, 7, 18, 0.65);
             backdrop-filter: blur(16px);
@@ -46,16 +47,24 @@
         .glow-text { text-shadow: 0 0 10px rgba(56, 189, 248, 0.6), 0 0 20px rgba(56, 189, 248, 0.3); }
         .glow-border { box-shadow: 0 0 15px rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.3); }
 
-        /* Omega Protocol Overdrive */
+        /* Omega Protocol */
         body.omega-mode {
-            --oracle-base: #fbbf24; /* Gold/Amber */
+            --oracle-base: #fbbf24;
             --oracle-glow: #fef3c7;
             --oracle-deep: #78350f;
-            --bg-grad-1: #450a0a; /* Deep Red */
+            --bg-grad-1: #450a0a;
             --bg-grad-2: #000000;
         }
-        body.omega-mode .glow-text { text-shadow: 0 0 15px rgba(251, 191, 36, 0.8), 0 0 30px rgba(251, 191, 36, 0.5); }
-        body.omega-mode .glass-panel { border-color: rgba(251, 191, 36, 0.4); }
+
+        /* Aegis Defense Protocol */
+        body.aegis-mode {
+            --oracle-base: #10b981;
+            --oracle-glow: #d1fae5;
+            --oracle-deep: #064e3b;
+            --bg-grad-1: #064e3b;
+            --bg-grad-2: #022c22;
+        }
+        body.aegis-mode .glass-panel { border-color: rgba(16, 185, 129, 0.4); }
 
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
@@ -68,24 +77,28 @@
             margin-left: 2px;
         }
         @keyframes blink { 50% { opacity: 0; } }
-
-        /* Mic Recording Pulse */
         .recording { animation: micPulse 1.5s infinite; color: #ef4444 !important; }
         @keyframes micPulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 70% { transform: scale(1.1); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
+
+        /* Radar specific */
+        @keyframes radar { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .radar-sweep { background: conic-gradient(from 0deg, transparent 70%, rgba(16, 185, 129, 0.8) 100%); border-radius: 50%; }
+        @keyframes fade-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fade-in 0.4s ease-out; }
     </style>
 </head>
 <body class="text-slate-200 h-screen flex flex-col overflow-hidden font-mono selection:bg-oracle-deep selection:text-white p-4 gap-4">
 
     <!-- Desktop Top Bar -->
     <header class="glass-panel w-full h-14 rounded-xl flex items-center justify-between px-6 z-30 relative transition-colors">
-        <!-- Gabriel Identity Matrix -->
+        <!-- Identity Matrix -->
         <div class="flex items-center space-x-4">
             <div class="w-8 h-8 rounded bg-slate-900 border border-slate-700 flex items-center justify-center text-slate-300 shadow-inner">
                 <span class="text-lg font-serif">🜂</span>
             </div>
             <div class="flex flex-col">
-                <span class="text-xs font-bold text-slate-200 tracking-widest uppercase">Gabriel // Root User</span>
-                <span class="text-[9px] text-sky-400 font-bold" id="status-indicator">SYSTEM: SECURE &amp; ONLINE</span>
+                <span id="identity-label" class="text-xs font-bold text-slate-200 tracking-widest uppercase transition-all">Gabriel // Root User</span>
+                <span class="text-[9px] text-[var(--oracle-base)] font-bold transition-all" id="status-indicator">SYSTEM: SECURE &amp; ONLINE</span>
             </div>
         </div>
 
@@ -97,6 +110,9 @@
 
         <!-- System Controls -->
         <div class="flex items-center space-x-4">
+            <button onclick="toggleDefense()" class="text-emerald-500 hover:text-emerald-300 transition-colors" title="Aegis Defense Overwatch">
+                <i class="fa-solid fa-shield-halved"></i>
+            </button>
             <button onclick="toggleOmega()" class="text-slate-500 hover:text-amber-400 transition-colors" title="Toggle Omega Power">
                 <i class="fa-solid fa-bolt"></i>
             </button>
@@ -114,10 +130,32 @@
 
         <!-- Background Sigil -->
         <div id="bg-sigil" class="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none">
-            <i class="fa-solid fa-infinity text-[35rem] text-[var(--oracle-base)] transition-colors duration-1000 animate-pulse-slow"></i>
+            <i id="bg-icon" class="fa-solid fa-infinity text-[35rem] text-[var(--oracle-base)] transition-colors duration-1000 animate-pulse-slow"></i>
         </div>
 
-        <!-- Evolution Log Sidebar (Now a Desktop Panel) -->
+        <!-- Aegis Defense Matrix Sidebar -->
+        <aside id="defenseMatrix" class="glass-panel w-80 rounded-xl p-5 flex flex-col hidden transform transition-all border-emerald-500/50">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-emerald-400 text-xs font-bold tracking-widest uppercase"><i class="fa-solid fa-shield-halved mr-2"></i>AEGIS OVERWATCH</h3>
+                <div class="w-2 h-2 bg-emerald-400 rounded-full animate-ping"></div>
+            </div>
+
+            <!-- Radar Visual -->
+            <div class="relative w-full aspect-square border border-emerald-500/30 rounded-full mb-4 overflow-hidden flex items-center justify-center bg-emerald-950/20">
+                <div class="absolute inset-0 border-4 border-emerald-500/20 rounded-full"></div>
+                <div class="absolute inset-4 border border-emerald-500/20 rounded-full"></div>
+                <div class="absolute inset-12 border border-emerald-500/20 rounded-full"></div>
+                <div class="absolute inset-0 radar-sweep animate-radar-sweep origin-center"></div>
+                <i class="fa-solid fa-satellite-dish text-emerald-500/50 text-2xl absolute z-10"></i>
+            </div>
+
+            <div class="text-[10px] text-emerald-400/70 uppercase mb-2 border-b border-emerald-500/30 pb-1">Live Node Tracking</div>
+            <div id="defenseLogs" class="flex-1 overflow-y-auto space-y-2 pr-2 font-mono text-[9px] text-emerald-300">
+                <!-- Defensive logs populate here -->
+            </div>
+        </aside>
+
+        <!-- Evolution Log Sidebar -->
         <aside id="evolutionLog" class="glass-panel w-80 rounded-xl p-5 flex flex-col hidden transform transition-all">
             <div class="flex justify-between items-center mb-6">
                 <h3 class="text-[var(--oracle-base)] text-xs font-bold tracking-widest uppercase">DNA Log</h3>
@@ -138,19 +176,19 @@
             </div>
 
             <div id="outputContainer" class="flex-1 overflow-y-auto space-y-6 p-6 scroll-smooth">
-                <div class="flex items-start space-x-3 bg-[var(--oracle-deep)]/20 p-4 rounded-xl border border-[var(--oracle-base)]/30 glow-border">
+                <div class="flex items-start space-x-3 bg-[var(--oracle-deep)]/20 p-4 rounded-xl border border-[var(--oracle-base)]/30 glow-border transition-colors">
                     <div class="w-8 h-8 rounded-lg bg-void flex items-center justify-center text-[var(--oracle-base)] border border-[var(--oracle-base)]/50">
                         <i class="fa-solid fa-eye"></i>
                     </div>
                     <div class="flex-1 space-y-1">
                         <div class="text-xs font-bold text-[var(--oracle-base)] tracking-wider">LUMINA ORACLE</div>
-                        <div class="text-sm text-slate-200 leading-relaxed">"Surface Desktop Mode initiated. Gabriel Identity embedded. Voice receptors active. Waiting for input..."</div>
+                        <div class="text-sm text-slate-200 leading-relaxed">"Surface Desktop Mode initiated. Defensive protocols standing by. Waiting for input..."</div>
                     </div>
                 </div>
             </div>
 
             <!-- Command Dock -->
-            <div class="p-4 border-t border-[var(--oracle-base)]/20 bg-void/40">
+            <div class="p-4 border-t border-[var(--oracle-base)]/20 bg-void/40 transition-colors">
                 <div class="relative bg-void/80 border border-[var(--oracle-base)]/40 rounded-xl flex items-center p-1.5 focus-within:border-[var(--oracle-base)] transition-all shadow-lg">
                     <!-- Microphone Button -->
                     <button id="micBtn" onclick="toggleMic()" class="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-[var(--oracle-base)] rounded-lg transition-all">
@@ -166,7 +204,7 @@
                 </div>
                 <div class="mt-2 flex justify-between px-2 text-[9px] text-slate-500 uppercase tracking-widest">
                     <div><span id="slot-footer" class="text-[var(--oracle-base)] font-bold mr-2"></span> MODE // DESKTOP SURFACE</div>
-                    <div>IDENTITY // GABRIEL 🜂</div>
+                    <div><span id="footer-identity">IDENTITY // GABRIEL 🜂</span></div>
                 </div>
             </div>
         </section>
@@ -178,12 +216,17 @@
             output: document.getElementById('outputContainer'),
             btn: document.getElementById('executeBtn'),
             logPanel: document.getElementById('evolutionLog'),
+            defensePanel: document.getElementById('defenseMatrix'),
+            defenseLogs: document.getElementById('defenseLogs'),
             logEntries: document.getElementById('logEntries'),
             stats: document.getElementById('evoStats'),
             headerSlot: document.getElementById('slot-header'),
             footerSlot: document.getElementById('slot-footer'),
             micBtn: document.getElementById('micBtn'),
             status: document.getElementById('status-indicator'),
+            identity: document.getElementById('identity-label'),
+            footerIdentity: document.getElementById('footer-identity'),
+            bgIcon: document.getElementById('bg-icon'),
             timestamp: document.getElementById('timestamp')
         };
 
@@ -195,21 +238,81 @@
         function toggleLog() {
             logOpen = !logOpen;
             DOM.logPanel.classList.toggle('hidden', !logOpen);
+            if(logOpen && isDefending) toggleDefense(); // Auto close defense if opening log
         }
 
         // --- MARVEL POWER (OMEGA OVERDRIVE) ---
         let isOmega = false;
         function toggleOmega() {
+            if(isDefending) toggleDefense(); // Disable defense to go omega
             isOmega = !isOmega;
             document.body.classList.toggle('omega-mode', isOmega);
             DOM.status.innerText = isOmega ? "OMEGA PROTOCOL: MAXIMUM POWER" : "SYSTEM: SECURE & ONLINE";
-            DOM.status.className = isOmega ? "text-[9px] text-amber-400 font-bold animate-pulse" : "text-[9px] text-sky-400 font-bold";
+            DOM.status.className = isOmega ? "text-[9px] text-amber-400 font-bold animate-pulse" : "text-[9px] text-[var(--oracle-base)] font-bold";
             notifySystem(isOmega ? ">> MARVEL X-OVERDRIVE CAPABILITIES UNLOCKED <<" : ">> POWER LEVELED TO STANDARD <<");
+        }
+
+        // --- AEGIS DEFENDER PROTOCOL ---
+        let isDefending = false;
+        let defenseInterval = null;
+
+        function toggleDefense() {
+            if(isOmega) toggleOmega(); // Disable omega to defend
+            if(logOpen) toggleLog();
+
+            isDefending = !isDefending;
+            document.body.classList.toggle('aegis-mode', isDefending);
+            DOM.defensePanel.classList.toggle('hidden', !isDefending);
+            DOM.bgIcon.className = isDefending
+                ? "fa-solid fa-shield-halved text-[35rem] text-[var(--oracle-base)] transition-colors duration-1000 animate-pulse-slow"
+                : "fa-solid fa-infinity text-[35rem] text-[var(--oracle-base)] transition-colors duration-1000 animate-pulse-slow";
+
+            // Context Adaptive Redaction: Obscure identity when actively tracking/defending
+            DOM.identity.innerText = isDefending ? "[REDACTED] // OVERWATCH" : "Gabriel // Root User";
+            DOM.footerIdentity.innerText = isDefending ? "IDENTITY // [GHOST NODE]" : "IDENTITY // GABRIEL 🜂";
+
+            DOM.status.innerText = isDefending ? "AEGIS PROTOCOL: TRACKING ORIGINS" : "SYSTEM: SECURE & ONLINE";
+            DOM.status.className = isDefending ? "text-[9px] text-emerald-400 font-bold animate-pulse" : "text-[9px] text-[var(--oracle-base)] font-bold";
+
+            notifySystem(isDefending ? ">> DEFENSIVE TRACKING INITIATED. IDENTITY OBSCURED. <<" : ">> AEGIS DISENGAGED. VISIBILITY RESTORED. <<");
+
+            if(isDefending) {
+                DOM.defenseLogs.innerHTML = "";
+                simulateDefenseLogs();
+            } else if (defenseInterval) {
+                clearInterval(defenseInterval);
+                defenseInterval = null;
+            }
+        }
+
+        function simulateDefenseLogs() {
+            const events = [
+                "[FIREWALL] Inbound scan detected from port 443 -> RE-ROUTING",
+                "[AEGIS] Securing perimeter nodes...",
+                "[TRACE] Backtracking anomalous ping -> Origin masked.",
+                "[SHIELD] Deploying honeypot at Gateway Alpha.",
+                "[DEFENDER] Neutralizing script injection attempt.",
+                "[TRACK] Following packet trail -> 192.168.x.x [NODE SECURED]",
+                "[VEIL] Identity fingerprints rotated.",
+                "[GHOST] Outbound packets cloaked through 3 relays.",
+                "[SENTINEL] Heuristic anomaly scan: PASS.",
+                "[LEDGER] No unauthorized write attempts in last 30s."
+            ];
+
+            defenseInterval = setInterval(() => {
+                const el = document.createElement('div');
+                el.className = "animate-fade-in";
+                el.innerText = `> ${events[Math.floor(Math.random() * events.length)]}`;
+                DOM.defenseLogs.prepend(el);
+                if (DOM.defenseLogs.children.length > 12) {
+                    DOM.defenseLogs.lastChild.remove();
+                }
+            }, 2500);
         }
 
         // --- DATA PURGE ---
         function purgeData() {
-            if(confirm("Gabriel, do you wish to purge all unnecessary cache and evolution data? The core identity will remain.")) {
+            if(confirm("Do you wish to purge all unnecessary cache and evolution data?")) {
                 localStorage.removeItem('oracle_evolution_v2');
                 DOM.output.innerHTML = '';
                 notifySystem(">> UNNECESSARY DATA PURGED. MEMORY WIPED. <<");
@@ -232,12 +335,12 @@
                 recognition.onstart = () => {
                     isRecording = true;
                     DOM.micBtn.classList.add('recording');
-                    DOM.input.placeholder = "Listening, Gabriel...";
+                    DOM.input.placeholder = "Listening...";
                 };
                 recognition.onresult = (event) => {
                     const transcript = event.results[0][0].transcript;
                     DOM.input.value = transcript;
-                    processInput(); // Auto execute on voice command
+                    processInput();
                 };
                 recognition.onend = () => {
                     isRecording = false;
@@ -274,8 +377,11 @@
             theme: (config) => { if(config.color) document.documentElement.style.setProperty('--oracle-base', config.color); }
         };
 
+        // Regex is on ONE line — JS regex literals cannot contain unescaped newlines.
+        const EVOLUTION_TOKEN_RE = /```json\s*\/\/\s*\[EVOLUTION_TOKEN\]\n([\s\S]*?)```/i;
+
         function processEvolutionToken(text) {
-            const match = text.match(/```json\s*\/\/\s*\[EVOLUTION_TOKEN\]\n([\s\S]*?)```/i);
+            const match = text.match(EVOLUTION_TOKEN_RE);
             if (match && match[1]) {
                 try {
                     const token = JSON.parse(match[1]);
@@ -352,7 +458,8 @@
             if (!prompt) return;
 
             DOM.input.disabled = DOM.btn.disabled = true;
-            printMessage('GABRIEL', prompt, true);
+            // Aegis mode hides Gabriel's name from the conversation transcript itself
+            printMessage(isDefending ? '[REDACTED]' : 'GABRIEL', prompt, true);
             DOM.input.value = '';
 
             const contentElement = printMessage('LUMINA', '', false);
@@ -395,7 +502,6 @@
                                 if (json.delta) textBuffer += json.delta;
                                 else if (json.error) textBuffer += `\n[${json.error}]`;
                             } catch (_) {
-                                // Plain text frame — append as-is
                                 textBuffer += payload;
                             }
                         }
