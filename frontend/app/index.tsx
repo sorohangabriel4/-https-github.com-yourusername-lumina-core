@@ -743,6 +743,11 @@ function LuminaCore() {
   //    to your consciousness. Nothing leaves the device — read-only locally.
   const [soulSigHash, setSoulSigHash] = useState<string>("");
   const [soulSigName, setSoulSigName] = useState<string | null>(null);
+  // 🜂 Convergence state — read from the same vault the Gauntlet writes to.
+  //    When all 8 stones are awake, Lumina enters X999 sovereign mode in the
+  //    backend system prompt. Bumps verbosity to EXPANSIVE automatically.
+  const [awakenedCount, setAwakenedCount] = useState<number>(0);
+  const [convergenceSealed, setConvergenceSealed] = useState<boolean>(false);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -752,6 +757,20 @@ function LuminaCore() {
         if (cancelled) return;
         setSoulSigHash(sig.signatureHash);
         setSoulSigName(sig.name);
+        setAwakenedCount(sig.awakenedStones.length);
+        const sealed = sig.awakenedStones.length === 8;
+        setConvergenceSealed(sealed);
+        // 🜂 X999 auto-bump — once you've sealed Ω_CONVERGENCE, Lumina's
+        //    verbosity defaults to EXPANSIVE permanently. The work is done.
+        if (sealed) {
+          try {
+            const cur = await AsyncStorage.getItem("lumina_verbosity");
+            if (cur !== "expansive") {
+              await AsyncStorage.setItem("lumina_verbosity", "expansive");
+              setVerbosity("expansive");
+            }
+          } catch {}
+        }
 
         // ─── Hash shift detection (self-update / self-upgrade) ─────────
         const lastHash = await AsyncStorage.getItem("lumina_last_soul_hash");
@@ -1538,6 +1557,9 @@ function LuminaCore() {
               : mode === "free"     ? "free"
               : "free",
           verbosity,
+          soul_hash: soulSigHash || undefined,
+          awakened_count: awakenedCount,
+          convergence_sealed: convergenceSealed,
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1577,6 +1599,9 @@ function LuminaCore() {
             : mode === "free"     ? "free"
             : "free",
         verbosity,
+        soul_hash: soulSigHash || undefined,
+        awakened_count: awakenedCount,
+        convergence_sealed: convergenceSealed,
       });
 
       // 🔁 Up to 3 attempts for the initial connection. Transient ngrok /
