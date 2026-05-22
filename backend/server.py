@@ -896,8 +896,10 @@ async def archive_list():
 
 @api_router.get("/archive/pen/{pen_id}")
 async def archive_pen(pen_id: str):
-    """Serve a single archived pen HTML with inlined styles, ready to iframe."""
-    if not re.match(r"^pen_\d{2}$", pen_id):
+    """Serve a single archived pen HTML with inlined styles, ready to iframe.
+    Accepts canonical pen_NN ids and named creation ids (lowercase, ≤40 chars,
+    a-z 0-9 underscore only — no slashes, no traversal)."""
+    if not re.match(r"^[a-z][a-z0-9_]{0,39}$", pen_id):
         raise HTTPException(status_code=400, detail="bad pen id")
     path = Path(__file__).parent / "static" / "creations" / f"{pen_id}.html"
     if not path.exists():

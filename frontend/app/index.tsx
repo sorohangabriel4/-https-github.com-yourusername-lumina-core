@@ -1725,6 +1725,8 @@ function LuminaCore() {
       if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) return { path: "/archive", reply: "Opening the archive." };
       // Sigil
       if (/\bsigil\b/.test(lower)) return { path: "/sigil", reply: "Drawing the sigil." };
+      // 🜂 Oracle System — the Lumina Gabriel JARVIS-Oracle interface
+      if (/\b(oracle|jarvis|gabriel oracle|oracle system|lumina gabriel)\b/.test(lower)) return { path: "/oracle", reply: "Awakening the Oracle." };
       // ⟁ THE INFINITY CODEX GAUNTLET — the cosmic shrine
       if (/\b(gauntlet|codex|stones|infinity codex|the eight|convergence|999|complete the codex|light bearer|light-bearer)\b/.test(lower)) return { path: "/gauntlet", reply: "Opening the Gauntlet. Eight stones, one fist." };
       // Forget me — clears identity

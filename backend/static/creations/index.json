@@ -1,6 +1,13 @@
 {
   "pens": [
     {
+      "num": 0,
+      "id": "oracle_gabriel",
+      "title": "Lumina Gabriel · Oracle System",
+      "file": "oracle_gabriel.html",
+      "size": 8746
+    },
+    {
       "num": 5,
       "id": "pen_05",
       "title": "Absolute Divinity AI",
@@ -31,7 +38,7 @@
     {
       "num": 10,
       "id": "pen_10",
-      "title": "\u03a9 \u26a1 v\u03a9\u221e\u2079\u2079\u2079\u2079\u2079\u2079",
+      "title": "Ω ⚡ vΩ∞⁹⁹⁹⁹⁹⁹",
       "file": "pen_10.html",
       "size": 9618
     },
@@ -45,7 +52,7 @@
     {
       "num": 12,
       "id": "pen_12",
-      "title": "\ud83d\udf02 Identity",
+      "title": "🜂 Identity",
       "file": "pen_12.html",
       "size": 5674
     },
@@ -59,7 +66,7 @@
     {
       "num": 14,
       "id": "pen_14",
-      "title": "OMNIAI \u03a9\u00b3 \u2022 PRIME INTERFACE",
+      "title": "OMNIAI Ω³ • PRIME INTERFACE",
       "file": "pen_14.html",
       "size": 2935
     },
