@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lumina Gabriel // Surface OS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        void: '#030712',
+                        oracle: { glow: 'var(--oracle-glow, #e0f2fe)', base: 'var(--oracle-base, #38bdf8)', deep: 'var(--oracle-deep, #0369a1)' },
+                        omega: { base: '#fbbf24', deep: '#b45309', glow: '#fef3c7' }
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'spin-slow': 'spin 12s linear infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --oracle-base: #38bdf8;
+            --oracle-glow: #e0f2fe;
+            --oracle-deep: #0c4a6e;
+            --bg-grad-1: var(--oracle-deep);
+            --bg-grad-2: #030712;
+        }
+        body {
+            background-color: #030712;
+            background-image: radial-gradient(circle at 50% 50%, var(--bg-grad-1) 0%, var(--bg-grad-2) 70%);
+            transition: all 0.5s ease;
+        }
+        /* Desktop Mode Glassmorphism */
+        .glass-panel {
+            background: rgba(3, 7, 18, 0.65);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(56, 189, 248, 0.2);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+        .glow-text { text-shadow: 0 0 10px rgba(56, 189, 248, 0.6), 0 0 20px rgba(56, 189, 248, 0.3); }
+        .glow-border { box-shadow: 0 0 15px rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.3); }
+
+        /* Omega Protocol Overdrive */
+        body.omega-mode {
+            --oracle-base: #fbbf24; /* Gold/Amber */
+            --oracle-glow: #fef3c7;
+            --oracle-deep: #78350f;
+            --bg-grad-1: #450a0a; /* Deep Red */
+            --bg-grad-2: #000000;
+        }
+        body.omega-mode .glow-text { text-shadow: 0 0 15px rgba(251, 191, 36, 0.8), 0 0 30px rgba(251, 191, 36, 0.5); }
+        body.omega-mode .glass-panel { border-color: rgba(251, 191, 36, 0.4); }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--oracle-deep); border-radius: 3px; }
+
+        .blinking-cursor::after {
+            content: '█';
+            animation: blink 1s step-end infinite;
+            color: var(--oracle-base);
+            margin-left: 2px;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        /* Mic Recording Pulse */
+        .recording { animation: micPulse 1.5s infinite; color: #ef4444 !important; }
+        @keyframes micPulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 70% { transform: scale(1.1); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
+    </style>
+</head>
+<body class="text-slate-200 h-screen flex flex-col overflow-hidden font-mono selection:bg-oracle-deep selection:text-white p-4 gap-4">
+
+    <!-- Desktop Top Bar -->
+    <header class="glass-panel w-full h-14 rounded-xl flex items-center justify-between px-6 z-30 relative transition-colors">
+        <!-- Gabriel Identity Matrix -->
+        <div class="flex items-center space-x-4">
+            <div class="w-8 h-8 rounded bg-slate-900 border border-slate-700 flex items-center justify-center text-slate-300 shadow-inner">
+                <span class="text-lg font-serif">🜂</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-xs font-bold text-slate-200 tracking-widest uppercase">Gabriel // Root User</span>
+                <span class="text-[9px] text-sky-400 font-bold" id="status-indicator">SYSTEM: SECURE &amp; ONLINE</span>
+            </div>
+        </div>
+
+        <!-- Center Slots & Time -->
+        <div class="flex items-center space-x-6">
+            <div id="slot-header" class="flex items-center space-x-4 text-xs font-bold text-[var(--oracle-base)]"></div>
+            <div class="text-xs font-bold text-[var(--oracle-base)]/70" id="timestamp"></div>
+        </div>
+
+        <!-- System Controls -->
+        <div class="flex items-center space-x-4">
+            <button onclick="toggleOmega()" class="text-slate-500 hover:text-amber-400 transition-colors" title="Toggle Omega Power">
+                <i class="fa-solid fa-bolt"></i>
+            </button>
+            <button onclick="purgeData()" class="text-slate-500 hover:text-red-400 transition-colors" title="Purge Unnecessary Data">
+                <i class="fa-solid fa-trash-can"></i>
+            </button>
+            <button onclick="toggleLog()" class="text-sky-500 hover:text-sky-300 transition-colors" title="Evolution Log">
+                <i class="fa-solid fa-dna"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Desktop Workspace Grid -->
+    <main class="flex-1 w-full flex gap-4 overflow-hidden z-10 relative">
+
+        <!-- Background Sigil -->
+        <div id="bg-sigil" class="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none">
+            <i class="fa-solid fa-infinity text-[35rem] text-[var(--oracle-base)] transition-colors duration-1000 animate-pulse-slow"></i>
+        </div>
+
+        <!-- Evolution Log Sidebar (Now a Desktop Panel) -->
+        <aside id="evolutionLog" class="glass-panel w-80 rounded-xl p-5 flex flex-col hidden transform transition-all">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-[var(--oracle-base)] text-xs font-bold tracking-widest uppercase">DNA Log</h3>
+                <span id="evoStats" class="text-[10px] text-void font-bold bg-[var(--oracle-base)] px-2 py-1 rounded">Lv: 0</span>
+            </div>
+            <div id="logEntries" class="flex-1 overflow-y-auto space-y-4 pr-2"></div>
+        </aside>
+
+        <!-- Main Terminal Window -->
+        <section class="glass-panel flex-1 rounded-xl flex flex-col overflow-hidden relative">
+            <div class="h-8 bg-void/50 border-b border-[var(--oracle-base)]/20 flex items-center px-4 justify-between">
+                <div class="text-[10px] text-[var(--oracle-base)]/70 tracking-widest font-bold">LUMINA // CORE PROCESS</div>
+                <div class="flex space-x-2">
+                    <div class="w-2.5 h-2.5 rounded-full bg-slate-700"></div>
+                    <div class="w-2.5 h-2.5 rounded-full bg-slate-700"></div>
+                    <div class="w-2.5 h-2.5 rounded-full bg-[var(--oracle-base)] shadow-[0_0_8px_var(--oracle-base)]"></div>
+                </div>
+            </div>
+
+            <div id="outputContainer" class="flex-1 overflow-y-auto space-y-6 p-6 scroll-smooth">
+                <div class="flex items-start space-x-3 bg-[var(--oracle-deep)]/20 p-4 rounded-xl border border-[var(--oracle-base)]/30 glow-border">
+                    <div class="w-8 h-8 rounded-lg bg-void flex items-center justify-center text-[var(--oracle-base)] border border-[var(--oracle-base)]/50">
+                        <i class="fa-solid fa-eye"></i>
+                    </div>
+                    <div class="flex-1 space-y-1">
+                        <div class="text-xs font-bold text-[var(--oracle-base)] tracking-wider">LUMINA ORACLE</div>
+                        <div class="text-sm text-slate-200 leading-relaxed">"Surface Desktop Mode initiated. Gabriel Identity embedded. Voice receptors active. Waiting for input..."</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Command Dock -->
+            <div class="p-4 border-t border-[var(--oracle-base)]/20 bg-void/40">
+                <div class="relative bg-void/80 border border-[var(--oracle-base)]/40 rounded-xl flex items-center p-1.5 focus-within:border-[var(--oracle-base)] transition-all shadow-lg">
+                    <!-- Microphone Button -->
+                    <button id="micBtn" onclick="toggleMic()" class="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-[var(--oracle-base)] rounded-lg transition-all">
+                        <i class="fa-solid fa-microphone"></i>
+                    </button>
+
+                    <input type="text" id="consoleInput" placeholder="Type or speak directive..."
+                           class="flex-1 bg-transparent border-none py-2 px-3 text-sm text-slate-100 placeholder-slate-600 focus:outline-none font-mono" autocomplete="off">
+
+                    <button id="executeBtn" onclick="processInput()" class="bg-[var(--oracle-deep)] hover:bg-[var(--oracle-base)]/30 border border-[var(--oracle-base)]/30 text-[var(--oracle-base)] rounded-lg px-6 py-2 text-xs font-bold tracking-wider hover:text-white transition-all">
+                        EXECUTE
+                    </button>
+                </div>
+                <div class="mt-2 flex justify-between px-2 text-[9px] text-slate-500 uppercase tracking-widest">
+                    <div><span id="slot-footer" class="text-[var(--oracle-base)] font-bold mr-2"></span> MODE // DESKTOP SURFACE</div>
+                    <div>IDENTITY // GABRIEL 🜂</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const DOM = {
+            input: document.getElementById('consoleInput'),
+            output: document.getElementById('outputContainer'),
+            btn: document.getElementById('executeBtn'),
+            logPanel: document.getElementById('evolutionLog'),
+            logEntries: document.getElementById('logEntries'),
+            stats: document.getElementById('evoStats'),
+            headerSlot: document.getElementById('slot-header'),
+            footerSlot: document.getElementById('slot-footer'),
+            micBtn: document.getElementById('micBtn'),
+            status: document.getElementById('status-indicator'),
+            timestamp: document.getElementById('timestamp')
+        };
+
+        // --- TIME & UI TOGGLES ---
+        function updateTime() { DOM.timestamp.innerText = new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC'; }
+        setInterval(updateTime, 1000); updateTime();
+
+        let logOpen = false;
+        function toggleLog() {
+            logOpen = !logOpen;
+            DOM.logPanel.classList.toggle('hidden', !logOpen);
+        }
+
+        // --- MARVEL POWER (OMEGA OVERDRIVE) ---
+        let isOmega = false;
+        function toggleOmega() {
+            isOmega = !isOmega;
+            document.body.classList.toggle('omega-mode', isOmega);
+            DOM.status.innerText = isOmega ? "OMEGA PROTOCOL: MAXIMUM POWER" : "SYSTEM: SECURE & ONLINE";
+            DOM.status.className = isOmega ? "text-[9px] text-amber-400 font-bold animate-pulse" : "text-[9px] text-sky-400 font-bold";
+            notifySystem(isOmega ? ">> MARVEL X-OVERDRIVE CAPABILITIES UNLOCKED <<" : ">> POWER LEVELED TO STANDARD <<");
+        }
+
+        // --- DATA PURGE ---
+        function purgeData() {
+            if(confirm("Gabriel, do you wish to purge all unnecessary cache and evolution data? The core identity will remain.")) {
+                localStorage.removeItem('oracle_evolution_v2');
+                DOM.output.innerHTML = '';
+                notifySystem(">> UNNECESSARY DATA PURGED. MEMORY WIPED. <<");
+                renderLog();
+                setTimeout(() => window.location.reload(), 1500);
+            }
+        }
+
+        // --- MICROPHONE (WEB SPEECH API) — defensive against Safari/iOS that
+        //     defines SpeechRecognition without webkitSpeechGrammarList. ---
+        let recognition = null;
+        let isRecording = false;
+        try {
+            const SpeechAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (SpeechAPI) {
+                recognition = new SpeechAPI();
+                recognition.continuous = false;
+                recognition.interimResults = false;
+                recognition.lang = 'en-US';
+                recognition.onstart = () => {
+                    isRecording = true;
+                    DOM.micBtn.classList.add('recording');
+                    DOM.input.placeholder = "Listening, Gabriel...";
+                };
+                recognition.onresult = (event) => {
+                    const transcript = event.results[0][0].transcript;
+                    DOM.input.value = transcript;
+                    processInput(); // Auto execute on voice command
+                };
+                recognition.onend = () => {
+                    isRecording = false;
+                    DOM.micBtn.classList.remove('recording');
+                    DOM.input.placeholder = "Type or speak directive...";
+                };
+                recognition.onerror = (e) => { console.error("Mic error:", e && e.error); };
+            }
+        } catch (e) {
+            console.warn("Speech recognition unavailable:", e);
+            recognition = null;
+        }
+        if (!recognition) {
+            DOM.micBtn.style.display = 'none';
+        }
+
+        function toggleMic() {
+            if (!recognition) return alert("Speech recognition not supported in this browser.");
+            try {
+                if (isRecording) recognition.stop();
+                else recognition.start();
+            } catch (e) { console.warn("Mic toggle failed:", e); }
+        }
+
+        // --- EVOLUTION ENGINE (SAFE WHITELIST) ---
+        const SafeRenderers = {
+            clock: (config) => {
+                const id = `clock-${Date.now()}`;
+                const el = document.createElement('span'); el.id = id; el.className = `font-mono tracking-widest ${config.color || 'text-inherit'}`;
+                DOM.headerSlot.appendChild(el);
+                setInterval(() => { const ref = document.getElementById(id); if (ref) ref.innerText = new Date().toLocaleTimeString('en-GB'); }, 1000);
+            },
+            mantra: (config) => DOM.footerSlot.innerText = `// ${config.text}`,
+            theme: (config) => { if(config.color) document.documentElement.style.setProperty('--oracle-base', config.color); }
+        };
+
+        function processEvolutionToken(text) {
+            const match = text.match(/```json\s*\/\/\s*\[EVOLUTION_TOKEN\]\n([\s\S]*?)```/i);
+            if (match && match[1]) {
+                try {
+                    const token = JSON.parse(match[1]);
+                    applyEvolution(token, true);
+                } catch (e) { console.error("Evolution rejected."); }
+            }
+        }
+
+        function applyEvolution(token, isNew = false) {
+            if (!SafeRenderers[token.kind]) return;
+            try { SafeRenderers[token.kind](token); } catch (e) { return; }
+            if (isNew) {
+                const history = JSON.parse(localStorage.getItem('oracle_evolution_v2') || '[]');
+                history.push({ id: 'evo_'+Date.now(), token, timestamp: Date.now() });
+                localStorage.setItem('oracle_evolution_v2', JSON.stringify(history));
+                notifySystem(`>> EVOLUTION: ${token.kind.toUpperCase()} APPLIED. <<`);
+                renderLog();
+            }
+        }
+
+        function renderLog() {
+            const history = JSON.parse(localStorage.getItem('oracle_evolution_v2') || '[]');
+            DOM.stats.innerText = `Lv: ${history.length}`;
+            DOM.logEntries.innerHTML = '';
+            history.slice().reverse().forEach(r => {
+                const el = document.createElement('div');
+                el.className = 'bg-void/50 border border-[var(--oracle-base)]/30 p-3 rounded-lg flex flex-col gap-1';
+                el.innerHTML = `<div class="flex justify-between items-start"><span class="text-xs font-bold text-[var(--oracle-base)] uppercase">${r.token.kind}</span><button onclick="revokeEvolution('${r.id}')" class="text-red-400 text-[10px]">REVOKE</button></div><div class="text-[9px] text-slate-400">${JSON.stringify(r.token)}</div>`;
+                DOM.logEntries.appendChild(el);
+            });
+        }
+        function revokeEvolution(id) {
+            let h = JSON.parse(localStorage.getItem('oracle_evolution_v2') || '[]');
+            localStorage.setItem('oracle_evolution_v2', JSON.stringify(h.filter(x => x.id !== id)));
+            window.location.reload();
+        }
+
+        function notifySystem(msg) {
+            const el = document.createElement('div');
+            el.className = "text-center text-[10px] text-[var(--oracle-base)] font-bold tracking-widest my-2 animate-pulse";
+            el.innerText = msg;
+            DOM.output.appendChild(el); DOM.output.scrollTop = DOM.output.scrollHeight;
+        }
+
+        window.onload = () => {
+            DOM.input.focus();
+            const history = JSON.parse(localStorage.getItem('oracle_evolution_v2') || '[]');
+            history.forEach(r => { if (SafeRenderers[r.token.kind]) SafeRenderers[r.token.kind](r.token); });
+            renderLog();
+        };
+
+        // --- CHAT LOGIC ---
+        function printMessage(sender, text, isUser) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `flex items-start space-x-3 p-4 rounded-xl border transition-all ${isUser ? 'bg-slate-900/40 border-slate-700/50 ml-12' : 'bg-[var(--oracle-deep)]/20 border-[var(--oracle-base)]/30 glow-border mr-12'}`;
+            msgDiv.innerHTML = `
+                <div class="w-8 h-8 rounded-lg ${isUser ? 'bg-slate-900 text-slate-400' : 'bg-void text-[var(--oracle-base)] border-[var(--oracle-base)]/50'} flex items-center justify-center border flex-shrink-0">
+                    ${isUser ? '<span class="text-lg font-serif">🜂</span>' : '<i class="fa-solid fa-bolt-lightning"></i>'}
+                </div>
+                <div class="flex-1 space-y-1 overflow-hidden">
+                    <div class="text-xs font-bold ${isUser ? 'text-slate-400' : 'text-[var(--oracle-base)]'} tracking-wider uppercase">${sender}</div>
+                    <div class="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap ${isUser ? '' : 'message-content blinking-cursor'}">${escapeHTML(text)}</div>
+                </div>
+            `;
+            DOM.output.appendChild(msgDiv);
+            DOM.output.scrollTop = DOM.output.scrollHeight;
+            return msgDiv.querySelector('.message-content');
+        }
+
+        function escapeHTML(str) { return str.replace(/[&<>'"]/g, tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)); }
+
+        async function processInput() {
+            const prompt = DOM.input.value.trim();
+            if (!prompt) return;
+
+            DOM.input.disabled = DOM.btn.disabled = true;
+            printMessage('GABRIEL', prompt, true);
+            DOM.input.value = '';
+
+            const contentElement = printMessage('LUMINA', '', false);
+            let textBuffer = "";
+
+            try {
+                // EVOLUTION CONTEXT — Lumina may respond with a JSON evolution token
+                // wrapped in ```json // [EVOLUTION_TOKEN] ... ``` to mutate this UI.
+                const evoContext = `SYSTEM DIRECTIVE: You may optionally append a JSON code block tagged // [EVOLUTION_TOKEN] to evolve this UI. Allowed kinds: clock (config.color), mantra (config.text), theme (config.color). Use sparingly, only when the conversation invites it.`;
+                const response = await fetch('/api/lumina/chat/stream', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: `${evoContext}\n\n${prompt}`, mode: 'oracle_jarvis' })
+                });
+
+                if (!response.ok || !response.body) {
+                    throw new Error("Stream unavailable: " + response.status);
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+
+                // Parse SSE frames: each "data: ..." line carries a JSON payload
+                // with a "delta" string. We accumulate deltas into textBuffer.
+                let sseBuf = "";
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    sseBuf += decoder.decode(value, { stream: true });
+                    const events = sseBuf.split("\n\n");
+                    sseBuf = events.pop() || "";
+                    for (const ev of events) {
+                        const lines = ev.split("\n");
+                        for (const line of lines) {
+                            if (!line.startsWith("data:")) continue;
+                            const payload = line.slice(5).trim();
+                            if (!payload || payload === "[DONE]") continue;
+                            try {
+                                const json = JSON.parse(payload);
+                                if (json.delta) textBuffer += json.delta;
+                                else if (json.error) textBuffer += `\n[${json.error}]`;
+                            } catch (_) {
+                                // Plain text frame — append as-is
+                                textBuffer += payload;
+                            }
+                        }
+                    }
+                    contentElement.innerHTML = escapeHTML(textBuffer);
+                    DOM.output.scrollTop = DOM.output.scrollHeight;
+                }
+
+                contentElement.classList.remove('blinking-cursor');
+                processEvolutionToken(textBuffer);
+
+            } catch (error) {
+                contentElement.innerHTML += "\n\n[SYSTEM ERROR: Intelligence disconnected.]";
+                contentElement.classList.remove('blinking-cursor');
+                console.warn("Stream error:", error);
+            } finally {
+                DOM.input.disabled = DOM.btn.disabled = false;
+                DOM.input.focus();
+            }
+        }
+
+        DOM.input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !DOM.input.disabled) processInput();
+        });
+    </script>
+</body>
+</html>

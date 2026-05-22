@@ -1,8 +1,10 @@
-// 🜂 /oracle — Lumina Gabriel Oracle System
-// Renders the user's JARVIS-Oracle vision (sky-blue glow, terminal aesthetic,
-// infinity sigil background) as a full-screen WebView inside the Lumina app.
+// 🜂 /oracle — Lumina Gabriel · Surface OS
+// Desktop-grade glassmorphism workstation: omega overdrive, voice receptors,
+// evolution DNA tokens, data purge, and the live SSE stream wired into
+// /api/lumina/chat/stream with mode=oracle_jarvis. Renders as a full-screen
+// WebView (iframe on web, react-native-webview on native).
 //
-// The HTML is hosted at /api/archive/pen/oracle_gabriel and is self-contained
+// The HTML is hosted at /api/archive/pen/oracle_surface and is self-contained
 // (Tailwind via CDN, font-awesome, no external auth, no state leak).
 //
 // Same back-arrow pattern as /archive — return to LUMINA at any time.
@@ -14,13 +16,21 @@ import { useRouter } from "expo-router";
 import { WebView } from "react-native-webview";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
-const ORACLE_URL = `${BACKEND_URL}/api/archive/pen/oracle_gabriel`;
+const ORACLE_URL = `${BACKEND_URL}/api/archive/pen/oracle_surface`;
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const SKY = "#38bdf8";
 
 export default function OracleScreen() {
   const router = useRouter();
   const [loading, setLoading] = React.useState(true);
+
+  // Fallback: iframe.onLoad doesn't always fire reliably (CDN scripts still
+  // resolving, cross-origin quirks). Auto-hide the loader after 3.5s so the
+  // Surface OS is never visually blocked by the awakening overlay.
+  React.useEffect(() => {
+    const t = setTimeout(() => setLoading(false), 3500);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <SafeAreaView style={styles.root}>
