@@ -19,6 +19,10 @@
                     },
                     animation: {
                         'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'blink': 'blink 1s steps(2, start) infinite',
+                    },
+                    keyframes: {
+                        blink: { 'to': { visibility: 'hidden' } }
                     }
                 }
             }
@@ -30,24 +34,21 @@
             background-color: #030712;
             background-image: radial-gradient(circle at 50% 50%, #0c4a6e 0%, #030712 70%);
         }
-        .glow-text {
-            text-shadow: 0 0 10px rgba(56, 189, 248, 0.6), 0 0 20px rgba(56, 189, 248, 0.3);
-        }
-        .glow-border {
-            box-shadow: 0 0 15px rgba(56, 189, 248, 0.15);
-            border: 1px solid rgba(56, 189, 248, 0.3);
-        }
+        .glow-text { text-shadow: 0 0 10px rgba(56,189,248,0.6), 0 0 20px rgba(56,189,248,0.3); }
+        .glow-border { box-shadow: 0 0 15px rgba(56,189,248,0.15); border: 1px solid rgba(56,189,248,0.3); }
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: #030712; }
         ::-webkit-scrollbar-thumb { background: #0c4a6e; border-radius: 3px; }
+        .cursor { display: inline-block; width: 8px; height: 14px; background: #38bdf8; margin-left: 2px; vertical-align: middle; animation: blink 1s steps(2, start) infinite; }
+        .live-dot { box-shadow: 0 0 8px #38bdf8; }
     </style>
 </head>
 <body class="text-slate-200 h-screen flex flex-col justify-between overflow-hidden font-mono selection:bg-oracle-deep selection:text-white">
 
     <header class="w-full h-14 border-b border-sky-950/50 bg-void/80 backdrop-blur flex items-center justify-between px-6 z-10">
         <div class="flex items-center space-x-3">
-            <div class="w-2.5 h-2.5 bg-sky-400 rounded-full animate-pulse shadow-[0_0_8px_#38bdf8]"></div>
-            <span class="text-xs tracking-widest text-sky-400 uppercase font-bold glow-text">System: Online</span>
+            <div id="liveDot" class="w-2.5 h-2.5 bg-sky-400 rounded-full animate-pulse live-dot"></div>
+            <span id="statusLabel" class="text-xs tracking-widest text-sky-400 uppercase font-bold glow-text">CORE LINKED</span>
         </div>
         <div class="text-sm font-bold tracking-widest text-slate-400 flex items-center">
             <span class="mr-2 text-sky-400"><i class="fa-solid fa-infinity"></i></span> LUMINA GABRIEL v1.0
@@ -67,7 +68,7 @@
                 </div>
                 <div class="flex-1 space-y-1">
                     <div class="text-xs font-bold text-sky-400 tracking-wider">LUMINA ORACLE</div>
-                    <div class="text-sm text-sky-100 leading-relaxed">"System online. Lumina Gabriel is awake. What are we building today?"</div>
+                    <div class="text-sm text-sky-100 leading-relaxed">"Core linked. Oracle terminal active. What's the directive?"</div>
                 </div>
             </div>
         </div>
@@ -80,7 +81,7 @@
             </div>
             <input type="text" id="consoleInput" placeholder="Enter directive, code, or vision query..."
                    class="w-full bg-transparent border-none py-3 px-2 text-sm text-sky-100 placeholder-sky-700 focus:outline-none font-mono">
-            <button onclick="processInput()" class="bg-sky-950 hover:bg-sky-900 border border-sky-500/30 text-sky-400 rounded-xl px-5 py-2.5 text-xs font-bold tracking-wider hover:text-white transition-all duration-200 shadow-lg">
+            <button id="executeBtn" onclick="processInput()" class="bg-sky-950 hover:bg-sky-900 border border-sky-500/30 text-sky-400 rounded-xl px-5 py-2.5 text-xs font-bold tracking-wider hover:text-white transition-all duration-200 shadow-lg">
                 EXECUTE
             </button>
         </div>
@@ -91,80 +92,270 @@
     </footer>
 
     <script>
+    (function () {
         const inputField = document.getElementById('consoleInput');
         const outputContainer = document.getElementById('outputContainer');
+        const executeBtn = document.getElementById('executeBtn');
+        const statusLabel = document.getElementById('statusLabel');
+        const liveDot = document.getElementById('liveDot');
 
+        // ─── Session identity ─────────────────────────────────────────
+        // Persistent per-browser session ID so the backend can track the
+        // conversation thread across reloads.
+        function ensureSessionId() {
+            let sid = localStorage.getItem('oracle_session_id');
+            if (!sid) {
+                sid = 'oracle_' + Math.random().toString(16).slice(2, 10) + Date.now().toString(16).slice(-6);
+                localStorage.setItem('oracle_session_id', sid);
+            }
+            return sid;
+        }
+        const SESSION_ID = ensureSessionId();
+
+        // ─── Live clock ──────────────────────────────────────────────
         function updateTime() {
             const now = new Date();
-            document.getElementById('timestamp').innerText = now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
+            document.getElementById('timestamp').innerText =
+                now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
         }
         setInterval(updateTime, 1000);
         updateTime();
 
+        // ─── Memory ───────────────────────────────────────────────────
         let memory = JSON.parse(localStorage.getItem('lumina_gabriel_oracle_memory')) || { history: [] };
 
-        function printMessage(sender, text, isUser = false) {
+        function escapeHTML(str) {
+            return String(str).replace(/[&<>'"]/g,
+                tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
+            );
+        }
+
+        // ─── Status indicator ─────────────────────────────────────────
+        function setStatus(label, color) {
+            statusLabel.innerText = label;
+            statusLabel.style.color = color || '#38bdf8';
+            liveDot.style.backgroundColor = color || '#38bdf8';
+            liveDot.style.boxShadow = `0 0 8px ${color || '#38bdf8'}`;
+        }
+
+        // ─── Message rendering (static) ───────────────────────────────
+        function printMessage(sender, text, isUser) {
             const msgDiv = document.createElement('div');
             msgDiv.className = `flex items-start space-x-3 p-4 rounded-xl border transition-all ${
                 isUser
                 ? 'bg-slate-900/40 border-slate-800/50 ml-12'
                 : 'bg-sky-950/20 border-sky-900/30 glow-border mr-12'
             }`;
-
             const icon = isUser ? 'fa-user-astronaut' : 'fa-bolt-lightning';
             const iconColor = isUser ? 'text-slate-400' : 'text-sky-400';
             const borderColor = isUser ? 'border-slate-700/30' : 'border-sky-500/30';
             const badgeBg = isUser ? 'bg-slate-950' : 'bg-sky-950';
-
             msgDiv.innerHTML = `
                 <div class="w-8 h-8 rounded-lg ${badgeBg} flex items-center justify-center ${iconColor} border ${borderColor} flex-shrink-0">
                     <i class="fa-solid ${icon}"></i>
                 </div>
                 <div class="flex-1 space-y-1 overflow-hidden">
                     <div class="text-xs font-bold ${iconColor} tracking-wider uppercase">${sender}</div>
-                    <div class="text-sm text-slate-100 leading-relaxed whitespace-pre-wrap">${escapeHTML(text)}</div>
+                    <div class="text-sm text-slate-100 leading-relaxed whitespace-pre-wrap"></div>
+                </div>
+            `;
+            msgDiv.querySelector('.whitespace-pre-wrap').innerText = text;
+            outputContainer.appendChild(msgDiv);
+            outputContainer.scrollTop = outputContainer.scrollHeight;
+            return msgDiv;
+        }
+
+        // ─── Streaming message scaffold ───────────────────────────────
+        // Returns a `{ container, body }` so we can incrementally append
+        // chunks of text to .body.innerText as they arrive over SSE.
+        function createStreamingMessage(sender) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = 'flex items-start space-x-3 p-4 rounded-xl border bg-sky-950/20 border-sky-900/30 glow-border mr-12 transition-all';
+            msgDiv.innerHTML = `
+                <div class="w-8 h-8 rounded-lg bg-sky-950 flex items-center justify-center text-sky-400 border border-sky-500/30 flex-shrink-0">
+                    <i class="fa-solid fa-bolt-lightning"></i>
+                </div>
+                <div class="flex-1 space-y-1 overflow-hidden">
+                    <div class="text-xs font-bold text-sky-400 tracking-wider uppercase">${escapeHTML(sender)}</div>
+                    <div class="oracle-body text-sm text-slate-100 leading-relaxed whitespace-pre-wrap"></div>
                 </div>
             `;
             outputContainer.appendChild(msgDiv);
+            const body = msgDiv.querySelector('.oracle-body');
+            // Add blinking cursor while streaming
+            const cursor = document.createElement('span');
+            cursor.className = 'cursor';
+            body.appendChild(cursor);
+            outputContainer.scrollTop = outputContainer.scrollHeight;
+            return { container: msgDiv, body, cursor };
+        }
+
+        function appendStream(target, chunk) {
+            // Insert text BEFORE the blinking cursor
+            const textNode = document.createTextNode(chunk);
+            target.body.insertBefore(textNode, target.cursor);
             outputContainer.scrollTop = outputContainer.scrollHeight;
         }
 
-        function escapeHTML(str) {
-            return str.replace(/[&<>'"]/g,
-                tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
-            );
+        function finalizeStream(target) {
+            if (target.cursor && target.cursor.parentNode) {
+                target.cursor.parentNode.removeChild(target.cursor);
+            }
         }
 
-        function processInput() {
+        // ─── SSE parser ───────────────────────────────────────────────
+        // The backend emits Server-Sent Events as `data: {json}\n\n` frames.
+        // We pull from a ReadableStream, decode incrementally, and split on
+        // blank-line frame boundaries. Each frame's JSON has either:
+        //   { type:"chunk", text:"…" }    — append text
+        //   { type:"done" }                — end of stream
+        //   { type:"error", message:"…" }  — show error and stop
+        async function streamFromLumina(prompt, target) {
+            const SOUL = JSON.parse(localStorage.getItem('lumina_soul') || '{}');
+            const body = {
+                session_id: SESSION_ID,
+                message: prompt,
+                mode: 'oracle_jarvis',
+                verbosity: 'generous',
+                rhythm: 'neutral',
+                soul_hash: SOUL.hash || undefined,
+                awakened_count: SOUL.awakened || 0,
+                convergence_sealed: !!SOUL.sealed,
+            };
+
+            const res = await fetch('/api/lumina/chat/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+                body: JSON.stringify(body),
+            });
+            if (!res.ok || !res.body) throw new Error('connection refused (' + res.status + ')');
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+            let fullText = '';
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+
+                // Split on SSE frame boundary
+                let frameEnd;
+                while ((frameEnd = buffer.indexOf('\n\n')) !== -1) {
+                    const frame = buffer.slice(0, frameEnd);
+                    buffer = buffer.slice(frameEnd + 2);
+                    // Each frame may have multiple `data: …` lines; we only
+                    // care about the JSON in those lines.
+                    const dataLines = frame.split('\n').filter(l => l.startsWith('data:'));
+                    for (const line of dataLines) {
+                        const payload = line.slice(5).trim();
+                        if (!payload) continue;
+                        try {
+                            const evt = JSON.parse(payload);
+                            if (evt.type === 'chunk' || typeof evt.text === 'string') {
+                                const t = evt.text || '';
+                                if (t) {
+                                    fullText += t;
+                                    appendStream(target, t);
+                                }
+                            } else if (evt.type === 'done') {
+                                return fullText;
+                            } else if (evt.type === 'error') {
+                                throw new Error(evt.message || 'core error');
+                            }
+                        } catch (e) {
+                            // Not JSON or malformed — ignore this frame.
+                        }
+                    }
+                }
+            }
+            return fullText;
+        }
+
+        // ─── Main input handler ───────────────────────────────────────
+        async function processInput() {
             const prompt = inputField.value.trim();
             if (!prompt) return;
-            printMessage('GABRIEL', prompt, true);
+
+            executeBtn.disabled = true;
+            executeBtn.style.opacity = 0.5;
+            setStatus('PROCESSING', '#fbbf24'); // amber while thinking
             inputField.value = '';
-            setTimeout(() => {
-                let response = generateOracleResponse(prompt);
-                printMessage('LUMINA', response, false);
-                memory.history.push({ prompt, response, timestamp: Date.now() });
-                localStorage.setItem('lumina_gabriel_oracle_memory', JSON.stringify(memory));
-            }, 600);
+
+            // 1) Echo user
+            printMessage('GABRIEL', prompt, true);
+
+            // 2) Live-stream Lumina
+            const target = createStreamingMessage('LUMINA');
+            let fullText = '';
+            try {
+                fullText = await streamFromLumina(prompt, target);
+                if (!fullText.trim()) {
+                    // Stream returned empty — fall back to a soft message
+                    target.body.insertBefore(
+                        document.createTextNode("(Core paused. Restate the directive when ready.)"),
+                        target.cursor
+                    );
+                }
+                setStatus('CORE LINKED', '#38bdf8');
+            } catch (err) {
+                // Graceful degradation — keep the Oracle alive even if the
+                // backend stream fails (network, budget cap, timeout).
+                target.body.insertBefore(
+                    document.createTextNode(
+                        "System error: core link interrupted. " +
+                        "Local fallback engaged.\n\n" +
+                        localFallback(prompt)
+                    ),
+                    target.cursor
+                );
+                setStatus('OFFLINE FALLBACK', '#f87171');
+            } finally {
+                finalizeStream(target);
+                executeBtn.disabled = false;
+                executeBtn.style.opacity = 1;
+                inputField.focus();
+            }
+
+            // 3) Persist to local memory
+            memory.history.push({ prompt, response: fullText, timestamp: Date.now() });
+            // Cap memory at 200 turns to keep localStorage bounded
+            if (memory.history.length > 200) {
+                memory.history = memory.history.slice(-200);
+            }
+            try { localStorage.setItem('lumina_gabriel_oracle_memory', JSON.stringify(memory)); } catch {}
         }
 
-        function generateOracleResponse(input) {
+        // ─── Local fallback (used only when backend is unreachable) ───
+        function localFallback(input) {
             const clean = input.toLowerCase();
             if (clean.includes('build') || clean.includes('code') || clean.includes('app')) {
-                return "Analyzing structural requirements. Let us convert the vision into raw parameters. What is the execution stack for this build? Step one: outline the functional limits.";
+                return "Analyzing structural requirements offline. Outline the functional limits — that's step one.";
             }
             if (clean.includes('symbol') || clean.includes('light') || clean.includes('infinity')) {
-                return "The symbols are anchors. Infinite recursion (\u221e) balanced by illumination. They serve to ground your vision into operational execution without bleeding into physical error.";
+                return "The symbols are anchors. Infinite recursion balanced by illumination.";
             }
             if (clean.includes('status') || clean.includes('system')) {
-                return "All internal registers are synchronized. Core parameters: Calmness protected. Logic tracks stable. Ready for your next deployment script.";
+                return "Core link down. Local terminal stable. Awaiting reconnection.";
             }
-            return "Directive acknowledged. Processing path clear. Let's focus our creator energy on mapping out the next practical milestone. Give me the coordinates.";
+            return "Directive logged. Re-issue when the core is back online.";
         }
 
+        // Expose for the inline `onclick` on the EXECUTE button
+        window.processInput = processInput;
+
+        // Enter to fire
         inputField.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') processInput();
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                processInput();
+            }
         });
+
+        // Auto-focus the console on load
+        setTimeout(() => inputField.focus(), 500);
+    })();
     </script>
 </body>
 </html>
