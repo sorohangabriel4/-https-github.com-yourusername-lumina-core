@@ -430,7 +430,7 @@ async def get_status_checks():
 # DOWN per check plus latency ms. Consumed by /health screen on frontend.
 # ═══════════════════════════════════════════════════════════════════════════
 @api_router.get("/health")
-async def health_check():
+async def health_check(deep: int = 0):
     import time
     started = time.time()
     checks: List[Dict[str, Any]] = []
@@ -530,6 +530,48 @@ async def health_check():
         "Lumina speaks FROM the encoded voice, never AS replacement" if disclaim_ok else "verify SYSTEM_IDENTITY",
         int((time.time() - t0) * 1000),
     )
+
+    # 9) Memory persistence — count facts & chat history across sessions
+    t0 = time.time()
+    try:
+        facts_count = await db.lumina_facts.estimated_document_count()
+        msg_count = await db.lumina_messages.estimated_document_count()
+        add(
+            "Persistent memory",
+            "ok",
+            f"{facts_count} fact(s), {msg_count} message(s) stored",
+            int((time.time() - t0) * 1000),
+        )
+    except Exception as e:
+        add("Persistent memory", "degraded", str(e)[:120], int((time.time() - t0) * 1000))
+
+    # 10) LLM LIVE PING — only when ?deep=1 (avoid burning tokens on every poll)
+    if deep:
+        t0 = time.time()
+        try:
+            if not EMERGENT_LLM_KEY:
+                raise RuntimeError("EMERGENT_LLM_KEY missing")
+            chat = LlmChat(
+                api_key=EMERGENT_LLM_KEY,
+                session_id=f"health-{uuid.uuid4().hex[:8]}",
+                system_message="Reply with exactly the single word: pong",
+            ).with_model("openai", "gpt-5.1")
+            reply = await chat.send_message(UserMessage(text="ping"))
+            reply_text = (reply or "").strip().lower()
+            ok = "pong" in reply_text or len(reply_text) > 0
+            add(
+                "LLM live ping (GPT-5.1)",
+                "ok" if ok else "degraded",
+                f"reply: '{reply_text[:40]}'",
+                int((time.time() - t0) * 1000),
+            )
+        except Exception as e:
+            add(
+                "LLM live ping (GPT-5.1)",
+                "down",
+                str(e)[:120],
+                int((time.time() - t0) * 1000),
+            )
 
     overall = "ok"
     if any(c["status"] == "down" for c in checks):
