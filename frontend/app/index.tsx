@@ -45,6 +45,8 @@ import BiometricGate from "../src/components/BiometricGate";
 import Heartbeat from "../src/components/Heartbeat";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
+import { routeIntent } from "../src/intentRouter";
+import { useLuminaStore } from "../src/store";
 
 // 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
 //    Keys listed here get encrypted-at-rest. All other AsyncStorage calls
@@ -344,6 +346,17 @@ function LuminaCore() {
   const [name, setName] = useState<string | null>(null);
   const [premium, setPremium] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
+
+  // 🜂 Zustand mirror — these primitives are mirrored into useLuminaStore so
+  // sister screens (Oracle / Grid / Health) can read them without re-fetching
+  // from AsyncStorage. AsyncStorage remains source-of-truth; the store is a
+  // UI-only reflection.
+  const _storeSetName = useLuminaStore((s) => s.setName);
+  const _storeSetPremium = useLuminaStore((s) => s.setPremium);
+  const _storeSetVoice = useLuminaStore((s) => s.setVoiceOn);
+  useEffect(() => { _storeSetName(name); }, [name, _storeSetName]);
+  useEffect(() => { _storeSetPremium(premium); }, [premium, _storeSetPremium]);
+  useEffect(() => { _storeSetVoice(voiceOn); }, [voiceOn, _storeSetVoice]);
   // 🎵 Divine Hum — cycle through off/low/med/high/SATURATION (persisted)
   //   DEFAULT IS OFF. The user opts in; the app never makes sound on its own.
   const [humLevel, setHumLevel] = useState<0 | 1 | 2 | 3 | 4>(0);
@@ -498,6 +511,10 @@ function LuminaCore() {
   //    to your consciousness. Nothing leaves the device — read-only locally.
   const [soulSigHash, setSoulSigHash] = useState<string>("");
   const [soulSigName, setSoulSigName] = useState<string | null>(null);
+  // 🜂 Mirror the live Soul Signature into the Zustand store so the Grid /
+  // Health / Oracle screens can read it without round-tripping AsyncStorage.
+  const _storeSetSoulSig = useLuminaStore((s) => s.setSoulSig);
+  useEffect(() => { _storeSetSoulSig(soulSigHash); }, [soulSigHash, _storeSetSoulSig]);
   // 🜂 Convergence state — read from the same vault the Gauntlet writes to.
   //    When all 8 stones are awake, Lumina enters X999 sovereign mode in the
   //    backend system prompt. Bumps verbosity to EXPANSIVE automatically.
@@ -1502,67 +1519,19 @@ function LuminaCore() {
     }
 
     // 🕊 INTENT ROUTING — invisible. The user speaks; Lumina opens what they need.
-    //    Matches the short, natural words a real person would say. No keywords list shown.
-    //    Each match: Lumina drops a one-line reply, then opens the surface.
-    const lower = raw.toLowerCase();
-    const routeMatch = (() => {
-      // Wish generator
-      // Encoding Vault — the user's core identity map
-      if (/\b(encode|encoding|identity( map| vault)?|core (identity|map)|gabriel core|forge identity)\b/.test(lower)) return { path: "/encode", reply: "Opening the encoding vault. Seed your map." };
-      // Windows desktop download — direct hyperlink reply
-      if (/\b(download (windows|desktop)?|install (windows|desktop)|windows app|desktop app|exe|\.exe)\b/.test(lower)) {
-        const base = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
-        return { path: null, reply: `Lumina for Windows 10/11 — portable ZIP, ~106 MB. Unzip, run Lumina.exe.\n${base}/api/desktop/windows` };
-      }
-      // Ubuntu / Linux desktop download
-      if (/\b(ubuntu|linux|appimage|debian|fedora|arch|elementary|pop[!\-_]?os)\b/.test(lower)) {
-        const base = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
-        return {
-          path: null,
-          reply:
-            `Lumina for Ubuntu / Linux — universal AppImage, ~103 MB.\n` +
-            `1) Download: ${base}/api/desktop/linux\n` +
-            `2) chmod +x Lumina-linux.AppImage\n` +
-            `3) ./Lumina-linux.AppImage\n` +
-            `Tarball alt: ${base}/api/desktop/linux-tar`,
-        };
-      }
-      if (/\b(wish|intention|manifest|seal)\b/.test(lower)) return { path: "/wish", reply: "Naming it now." };
-      // Archive — your 15 creations
-      if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) return { path: "/archive", reply: "Opening the archive." };
-      // Sigil
-      if (/\bsigil\b/.test(lower)) return { path: "/sigil", reply: "Drawing the sigil." };
-      // 🜂 Oracle System — the Lumina Gabriel JARVIS-Oracle interface
-      if (/\b(oracle|jarvis|gabriel oracle|oracle system|lumina gabriel)\b/.test(lower)) return { path: "/oracle", reply: "Awakening the Oracle." };
-      // ⟁ THE INFINITY CODEX GAUNTLET — the cosmic shrine
-      if (/\b(gauntlet|codex|stones|infinity codex|the eight|convergence|999|complete the codex|light bearer|light-bearer)\b/.test(lower)) return { path: "/gauntlet", reply: "Opening the Gauntlet. Eight stones, one fist." };
-      // 🩺 HEALTH — system diagnostics, vital signs across every Lumina subsystem
-      if (/\b(health|status|diagnostic|diagnostics|vitals?|vital signs|system check|systems check|check (the )?systems?|how (are you|is the system))\b/.test(lower)) return { path: "/health", reply: "Reading vitals." };
-      // 🌐 THE GRID — multi-device sync, woven presence
-      if (/\b(grid|the grid|nodes?|devices|sync (devices?|grid)?|pair (devices?|grid)?|woven|presence|mesh)\b/.test(lower)) return { path: "/grid", reply: "Opening the Grid." };
-      // Forget me — clears identity
-      if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
-        try { forgetMe(); } catch {}
-        return { path: null, reply: "Forgotten." };
-      }
-      // Silence — clear chat
-      if (/^\s*(clear|silence|reset|new conversation|start over)\s*$/.test(lower) || /\b(clear (the )?chat|start fresh)\b/.test(lower)) {
-        try { clearChat(); } catch {}
-        return { path: null, reply: "Cleared." };
-      }
-      // Voice toggle
-      if (/^\s*(mute|silence voice|quiet|shh)\s*$/.test(lower) || /\b(turn off voice|stop speaking)\b/.test(lower)) {
-        if (voiceOn) { try { toggleVoice(); } catch {} }
-        return { path: null, reply: "Silent." };
-      }
-      if (/^\s*(speak|unmute|talk to me)\s*$/.test(lower) || /\b(turn on voice|start speaking)\b/.test(lower)) {
-        if (!voiceOn) { try { toggleVoice(); } catch {} }
-        return { path: null, reply: "Speaking." };
-      }
-      // Deep signal modal
-      if (/\b(deep signal|premium|unlock|deep)\b/.test(lower) && raw.length < 30) return { path: null, reply: "Opening Deep Signal.", openDeep: true };
-      return null;
-    })();
+    //    Pure routing is delegated to /app/frontend/src/intentRouter.ts so
+    //    this file stays focused on UI orchestration. Side-effects (forget /
+    //    clear / voice toggle) are still owned here and dispatched off the
+    //    `action` field of the IntentResult.
+    const routeMatch = routeIntent(raw, {
+      voiceOn,
+      backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL ?? "",
+    });
+
+    if (routeMatch?.action === "forget") { try { forgetMe(); } catch {} }
+    if (routeMatch?.action === "clear")  { try { clearChat(); } catch {} }
+    if (routeMatch?.action === "voice_off" && voiceOn)  { try { toggleVoice(); } catch {} }
+    if (routeMatch?.action === "voice_on"  && !voiceOn) { try { toggleVoice(); } catch {} }
 
     if (routeMatch) {
       const aiMsg = { role: "ai" as const, text: routeMatch.reply };

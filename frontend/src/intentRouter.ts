@@ -1,0 +1,148 @@
+// 🕊 intentRouter.ts — pure-function intent matcher for the chat.
+//
+// The router takes the raw user input and returns a structured decision:
+//   • path?     — a route to push (e.g. "/oracle", "/encode")
+//   • reply     — the one-line acknowledgment Lumina sends back
+//   • openDeep? — open the Deep Signal modal instead of routing
+//   • action?   — an in-app side-effect the caller should perform
+//                  ('forget'|'clear'|'voice_on'|'voice_off'|'download_windows'|'download_linux')
+//
+// The router has NO React state, NO side-effects, NO storage access.
+// All side-effects belong to the caller (index.tsx) so the router can be
+// unit-tested with strings only.
+
+export type IntentAction =
+  | "forget"
+  | "clear"
+  | "voice_on"
+  | "voice_off";
+
+export type IntentResult = {
+  path: string | null;
+  reply: string;
+  openDeep?: boolean;
+  action?: IntentAction;
+};
+
+export type IntentRouterOptions = {
+  /** Lumina is currently speaking aloud? (drives mute / unmute branches) */
+  voiceOn: boolean;
+  /** EXPO_PUBLIC_BACKEND_URL for download links; empty string is fine. */
+  backendUrl: string;
+};
+
+/**
+ * routeIntent — match raw user input against the known surfaces.
+ * Returns null if nothing matched (caller falls back to LLM chat).
+ */
+export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResult | null {
+  const lower = raw.toLowerCase();
+  const base = opts.backendUrl || "";
+
+  // Encoding Vault — the user's core identity map
+  if (/\b(encode|encoding|identity( map| vault)?|core (identity|map)|gabriel core|forge identity)\b/.test(lower)) {
+    return { path: "/encode", reply: "Opening the encoding vault. Seed your map." };
+  }
+
+  // Windows desktop download — direct hyperlink reply (no route push)
+  if (/\b(download (windows|desktop)?|install (windows|desktop)|windows app|desktop app|exe|\.exe)\b/.test(lower)) {
+    return {
+      path: null,
+      reply: `Lumina for Windows 10/11 — portable ZIP, ~106 MB. Unzip, run Lumina.exe.\n${base}/api/desktop/windows`,
+    };
+  }
+
+  // Ubuntu / Linux desktop download
+  if (/\b(ubuntu|linux|appimage|debian|fedora|arch|elementary|pop[!\-_]?os)\b/.test(lower)) {
+    return {
+      path: null,
+      reply:
+        `Lumina for Ubuntu / Linux — universal AppImage, ~103 MB.\n` +
+        `1) Download: ${base}/api/desktop/linux\n` +
+        `2) chmod +x Lumina-linux.AppImage\n` +
+        `3) ./Lumina-linux.AppImage\n` +
+        `Tarball alt: ${base}/api/desktop/linux-tar`,
+    };
+  }
+
+  // Wish generator
+  if (/\b(wish|intention|manifest|seal)\b/.test(lower)) {
+    return { path: "/wish", reply: "Naming it now." };
+  }
+
+  // Archive — creations
+  if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) {
+    return { path: "/archive", reply: "Opening the archive." };
+  }
+
+  // Sigil
+  if (/\bsigil\b/.test(lower)) {
+    return { path: "/sigil", reply: "Drawing the sigil." };
+  }
+
+  // 🜂 Oracle System
+  if (/\b(oracle|jarvis|gabriel oracle|oracle system|lumina gabriel)\b/.test(lower)) {
+    return { path: "/oracle", reply: "Awakening the Oracle." };
+  }
+
+  // ⟁ The Infinity Codex Gauntlet
+  if (/\b(gauntlet|codex|stones|infinity codex|the eight|convergence|999|complete the codex|light bearer|light-bearer)\b/.test(lower)) {
+    return { path: "/gauntlet", reply: "Opening the Gauntlet. Eight stones, one fist." };
+  }
+
+  // 🩺 Health — system diagnostics
+  if (/\b(health|status|diagnostic|diagnostics|vitals?|vital signs|system check|systems check|check (the )?systems?|how (are you|is the system))\b/.test(lower)) {
+    return { path: "/health", reply: "Reading vitals." };
+  }
+
+  // 🌐 The Grid — multi-device sync
+  if (/\b(grid|the grid|nodes?|devices|sync (devices?|grid)?|pair (devices?|grid)?|woven|presence|mesh)\b/.test(lower)) {
+    return { path: "/grid", reply: "Opening the Grid." };
+  }
+
+  // Forget me
+  if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
+    return { path: null, reply: "Forgotten.", action: "forget" };
+  }
+
+  // Clear chat
+  if (
+    /^\s*(clear|silence|reset|new conversation|start over)\s*$/.test(lower) ||
+    /\b(clear (the )?chat|start fresh)\b/.test(lower)
+  ) {
+    return { path: null, reply: "Cleared.", action: "clear" };
+  }
+
+  // Voice OFF
+  if (
+    /^\s*(mute|silence voice|quiet|shh)\s*$/.test(lower) ||
+    /\b(turn off voice|stop speaking)\b/.test(lower)
+  ) {
+    return {
+      path: null,
+      reply: "Silent.",
+      action: opts.voiceOn ? "voice_off" : undefined,
+    };
+  }
+
+  // Voice ON
+  if (
+    /^\s*(speak|unmute|talk to me)\s*$/.test(lower) ||
+    /\b(turn on voice|start speaking)\b/.test(lower)
+  ) {
+    return {
+      path: null,
+      reply: "Speaking.",
+      action: !opts.voiceOn ? "voice_on" : undefined,
+    };
+  }
+
+  // Deep Signal modal — short enough to be a button-tap, not a question
+  if (/\b(deep signal|premium|unlock|deep)\b/.test(lower) && raw.length < 30) {
+    return { path: null, reply: "Opening Deep Signal.", openDeep: true };
+  }
+
+  return null;
+}
+
+export default routeIntent;
