@@ -987,49 +987,111 @@ async def archive_pen(pen_id: str):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 🪟 DESKTOP DOWNLOAD — Lumina for Windows 10/11 (portable Electron build)
+# 🖥  DESKTOP DOWNLOADS — Lumina for Windows / Ubuntu / Linux (Electron)
 #
-# Serves the prebuilt portable ZIP from /app/backend/static.
+# Artifacts are pre-built and staged under /app/backend/static.
 # Streamed via FileResponse so multi-hundred-MB transfers don't load into RAM.
 # ═══════════════════════════════════════════════════════════════════════════
-@api_router.get("/desktop/windows")
-async def desktop_windows_download():
-    """Stream the portable Windows ZIP. User unzips and runs Lumina.exe.
-    No installer, no admin rights, no signing — pure portable."""
-    path = Path(__file__).parent / "static" / "Lumina-windows-portable.zip"
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Windows build not available")
-    from fastapi.responses import FileResponse
-    return FileResponse(
-        path=str(path),
-        media_type="application/zip",
-        filename="Lumina-windows-portable.zip",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
+
+from fastapi.responses import FileResponse as _FileResponse
+
+_DESKTOP_ARTIFACTS = {
+    "windows": {
+        "filename": "Lumina-windows-portable.zip",
+        "media_type": "application/zip",
+        "platform": "windows",
+        "arch": "x64",
+        "kind": "portable-zip",
+        "instructions": [
+            "Download the ZIP",
+            "Right-click → Extract All",
+            "Open the Lumina folder",
+            "Double-click Lumina.exe",
+            "(Optional) right-click → Pin to taskbar",
+        ],
+    },
+    "linux": {
+        "filename": "Lumina-linux.AppImage",
+        "media_type": "application/octet-stream",
+        "platform": "linux",
+        "arch": "x64",
+        "kind": "AppImage",
+        "instructions": [
+            "Download the .AppImage file",
+            "Open a terminal in the download folder",
+            "Run:  chmod +x Lumina-linux.AppImage",
+            "Run:  ./Lumina-linux.AppImage",
+            "(Optional) integrate with the system tray via your distro's AppImageLauncher",
+        ],
+    },
+    "linux-tar": {
+        "filename": "Lumina-linux-portable.tar.gz",
+        "media_type": "application/gzip",
+        "platform": "linux",
+        "arch": "x64",
+        "kind": "portable-tarball",
+        "instructions": [
+            "Download the .tar.gz",
+            "Extract:  tar xzf Lumina-linux-portable.tar.gz",
+            "Run:  cd Lumina && ./lumina-desktop",
+        ],
+    },
+}
 
 
 @api_router.get("/desktop/info")
 async def desktop_info():
-    """Lightweight metadata about the available desktop builds."""
-    win_path = Path(__file__).parent / "static" / "Lumina-windows-portable.zip"
+    """Lightweight metadata about all available desktop builds."""
     out: Dict[str, Any] = {"available": []}
-    if win_path.exists():
+    for key, meta in _DESKTOP_ARTIFACTS.items():
+        p = Path(__file__).parent / "static" / meta["filename"]
+        if not p.exists():
+            continue
         out["available"].append({
-            "platform": "windows",
-            "arch": "x64",
-            "kind": "portable-zip",
+            "platform": meta["platform"],
+            "arch": meta["arch"],
+            "kind": meta["kind"],
             "version": "1.0.0",
-            "size_bytes": win_path.stat().st_size,
-            "download_url": "/api/desktop/windows",
-            "filename": "Lumina-windows-portable.zip",
-            "instructions": [
-                "Download the ZIP",
-                "Right-click → Extract All",
-                "Open the Lumina folder",
-                "Double-click Lumina.exe",
-            ],
+            "size_bytes": p.stat().st_size,
+            "size_mb": round(p.stat().st_size / (1024 * 1024), 1),
+            "download_url": f"/api/desktop/{key}",
+            "filename": meta["filename"],
+            "instructions": meta["instructions"],
         })
     return out
+
+
+def _serve_desktop_artifact(key: str):
+    meta = _DESKTOP_ARTIFACTS.get(key)
+    if not meta:
+        raise HTTPException(status_code=404, detail="unknown target")
+    path = Path(__file__).parent / "static" / meta["filename"]
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"{meta['platform']} build not available")
+    return _FileResponse(
+        path=str(path),
+        media_type=meta["media_type"],
+        filename=meta["filename"],
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@api_router.get("/desktop/windows")
+async def desktop_windows_download():
+    """Stream the portable Windows ZIP."""
+    return _serve_desktop_artifact("windows")
+
+
+@api_router.get("/desktop/linux")
+async def desktop_linux_appimage():
+    """Stream the Linux AppImage (works on Ubuntu, Fedora, Arch, Debian)."""
+    return _serve_desktop_artifact("linux")
+
+
+@api_router.get("/desktop/linux-tar")
+async def desktop_linux_tar():
+    """Stream the Linux portable tarball (unpacked folder)."""
+    return _serve_desktop_artifact("linux-tar")
 
 
 @api_router.get("/lumina/persona/{session_id}")

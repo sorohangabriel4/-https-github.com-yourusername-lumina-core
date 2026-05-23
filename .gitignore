@@ -82,3 +82,8 @@ memory/test_credentials.md
 android-sdk/desktop/node_modules/electron/dist/electron
 desktop/dist/Lumina/Lumina.exe
 backend/static/Lumina-windows-portable.zip
+desktop/node_modules/electron/dist/electron
+desktop/dist/Lumina-1.0.0-linux-x86_64.AppImage
+desktop/dist/linux-unpacked/lumina-desktop
+backend/static/Lumina-linux.AppImage
+backend/static/Lumina-linux-portable.tar.gz

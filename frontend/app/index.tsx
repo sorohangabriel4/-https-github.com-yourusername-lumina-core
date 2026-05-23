@@ -1514,6 +1514,19 @@ function LuminaCore() {
         const base = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
         return { path: null, reply: `Lumina for Windows 10/11 — portable ZIP, ~106 MB. Unzip, run Lumina.exe.\n${base}/api/desktop/windows` };
       }
+      // Ubuntu / Linux desktop download
+      if (/\b(ubuntu|linux|appimage|debian|fedora|arch|elementary|pop[!\-_]?os)\b/.test(lower)) {
+        const base = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+        return {
+          path: null,
+          reply:
+            `Lumina for Ubuntu / Linux — universal AppImage, ~103 MB.\n` +
+            `1) Download: ${base}/api/desktop/linux\n` +
+            `2) chmod +x Lumina-linux.AppImage\n` +
+            `3) ./Lumina-linux.AppImage\n` +
+            `Tarball alt: ${base}/api/desktop/linux-tar`,
+        };
+      }
       if (/\b(wish|intention|manifest|seal)\b/.test(lower)) return { path: "/wish", reply: "Naming it now." };
       // Archive — your 15 creations
       if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) return { path: "/archive", reply: "Opening the archive." };

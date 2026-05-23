@@ -16,13 +16,45 @@ import { useRouter } from "expo-router";
 import { WebView } from "react-native-webview";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
-const ORACLE_URL = `${BACKEND_URL}/api/archive/pen/oracle_surface`;
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const SKY = "#38bdf8";
 
 export default function OracleScreen() {
   const router = useRouter();
   const [loading, setLoading] = React.useState(true);
+  const [sigHash, setSigHash] = React.useState<string>("");
+  const [sigName, setSigName] = React.useState<string>("");
+  // 🚦 Gate iframe mount until the sig probe completes so we never reload mid-CDN.
+  const [sigReady, setSigReady] = React.useState(false);
+
+  // 🛡 Pass Soul Signature into the Oracle iframe via URL params so the
+  //    Surface OS header can render it as a live chip ("BOUND ~ 8EEAA08").
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { readSoulSignature } = await import("../src/soulSignature");
+        const sig = await readSoulSignature();
+        if (cancelled) return;
+        setSigHash(sig.signatureHash || "");
+        setSigName(sig.name || "");
+      } catch {}
+      // Always release the gate, even on failure — Oracle still works without a sig
+      if (!cancelled) setSigReady(true);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Build the iframe URL once sig is ready. Stable for the rest of the lifecycle.
+  const oracleUrl = React.useMemo(() => {
+    const base = `${BACKEND_URL}/api/archive/pen/oracle_surface`;
+    if (!sigReady) return base;
+    const qp = new URLSearchParams();
+    if (sigHash) qp.set("sig", sigHash);
+    if (sigName) qp.set("who", sigName);
+    const qs = qp.toString();
+    return qs ? `${base}?${qs}` : base;
+  }, [sigHash, sigName, sigReady]);
 
   // Fallback: iframe.onLoad doesn't always fire reliably (CDN scripts still
   // resolving, cross-origin quirks). Auto-hide the loader after 3.5s so the
@@ -53,7 +85,7 @@ export default function OracleScreen() {
           // On web, iframe is more reliable than the WebView shim
           // @ts-ignore — RN-web allows iframe
           <iframe
-            src={ORACLE_URL}
+            src={oracleUrl}
             style={{
               border: "none",
               width: "100%",
@@ -65,7 +97,7 @@ export default function OracleScreen() {
           />
         ) : (
           <WebView
-            source={{ uri: ORACLE_URL }}
+            source={{ uri: oracleUrl }}
             style={styles.webview}
             onLoadEnd={() => setLoading(false)}
             originWhitelist={["*"]}

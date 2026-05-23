@@ -9,7 +9,7 @@
 //
 // Bump CACHE_VERSION to force a re-cache on the next install.
 
-const CACHE_VERSION = "lumina-v1.0.0";
+const CACHE_VERSION = "lumina-v1.0.1";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -59,6 +59,14 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return; // only handle GETs (POST chat-stream always goes to network)
 
   const url = new URL(req.url);
+  const sameOrigin = url.origin === self.location.origin;
+
+  // 🚫 Never intercept cross-origin requests. The browser can't render
+  //    opaque responses inside iframes (content-type stripped), and most
+  //    cross-origin CDNs do their own caching. Pass-through to network.
+  if (!sameOrigin) {
+    return;
+  }
 
   // 🛰  API: network-first, no caching (SSE streams break in caches anyway)
   if (url.pathname.startsWith("/api/")) {
@@ -100,32 +108,6 @@ self.addEventListener("fetch", (event) => {
   }
 
   // 🖼  Same-origin static assets: cache-first then network
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      (async () => {
-        const cache = await caches.open(RUNTIME_CACHE);
-        const cached = await cache.match(req);
-        if (cached) return cached;
-        try {
-          const res = await fetch(req);
-          if (res.ok && res.status === 200) {
-            cache.put(req, res.clone()).catch(() => {});
-          }
-          return res;
-        } catch (e) {
-          // Last-ditch — try shell cache
-          const fallback = await caches.match(req);
-          if (fallback) return fallback;
-          throw e;
-        }
-      })()
-    );
-    return;
-  }
-
-  // 🌐 Cross-origin (Tailwind CDN, font-awesome, etc.): cache-first with
-  //    silent network fallback. These are CORS-restricted so we use no-cors
-  //    opaque responses.
   event.respondWith(
     (async () => {
       const cache = await caches.open(RUNTIME_CACHE);
@@ -133,12 +115,14 @@ self.addEventListener("fetch", (event) => {
       if (cached) return cached;
       try {
         const res = await fetch(req);
-        if (res && (res.ok || res.type === "opaque")) {
+        if (res.ok && res.status === 200) {
           cache.put(req, res.clone()).catch(() => {});
         }
         return res;
       } catch (e) {
-        if (cached) return cached;
+        // Last-ditch — try shell cache
+        const fallback = await caches.match(req);
+        if (fallback) return fallback;
         throw e;
       }
     })()

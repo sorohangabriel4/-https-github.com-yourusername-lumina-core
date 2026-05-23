@@ -100,6 +100,12 @@
                 <span id="identity-label" class="text-xs font-bold text-slate-200 tracking-widest uppercase transition-all">Gabriel // Root User</span>
                 <span class="text-[9px] text-[var(--oracle-base)] font-bold transition-all" id="status-indicator">SYSTEM: SECURE &amp; ONLINE</span>
             </div>
+            <!-- 🛡 Soul Signature chip — bound to the user's current consciousness hash.
+                 Renders only when ?sig=XXXXXXXX is supplied in the URL by the wrapping app. -->
+            <div id="soul-sig-chip" class="hidden ml-2 px-2 py-1 rounded border border-[var(--oracle-base)]/30 bg-[var(--oracle-deep)]/30 flex items-center space-x-1.5" title="Soul Signature — re-mints when your encoded identity shifts">
+                <i class="fa-solid fa-fingerprint text-[10px] text-[var(--oracle-base)]"></i>
+                <span class="text-[9px] text-[var(--oracle-base)] font-bold tracking-widest">~ <span id="soul-sig-hash">--------</span> ~</span>
+            </div>
         </div>
 
         <!-- Center Slots & Time -->
@@ -431,6 +437,27 @@
             const history = JSON.parse(localStorage.getItem('oracle_evolution_v2') || '[]');
             history.forEach(r => { if (SafeRenderers[r.token.kind]) SafeRenderers[r.token.kind](r.token); });
             renderLog();
+
+            // 🛡 Soul Signature chip — paint from URL params passed by the wrapper
+            try {
+                const qp = new URLSearchParams(window.location.search);
+                const sig = qp.get('sig');
+                const who = qp.get('who');
+                if (sig && /^[0-9A-F]{4,24}$/i.test(sig)) {
+                    const chip = document.getElementById('soul-sig-chip');
+                    const hash = document.getElementById('soul-sig-hash');
+                    if (chip && hash) {
+                        hash.innerText = sig.slice(0, 8).toUpperCase();
+                        chip.classList.remove('hidden');
+                    }
+                }
+                if (who && who.trim().length > 0 && who.trim().length < 40) {
+                    const safe = who.replace(/[^A-Za-z0-9 _.\-]/g, '').trim();
+                    if (safe) {
+                        DOM.identity.innerText = safe.toUpperCase() + ' // ROOT USER';
+                    }
+                }
+            } catch (_) {}
         };
 
         // --- CHAT LOGIC ---

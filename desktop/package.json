@@ -11,7 +11,9 @@
   "scripts": {
     "start": "electron .",
     "build:win": "electron-builder --win --x64 --publish never",
-    "build:portable": "electron-builder --win portable --x64 --publish never"
+    "build:portable": "electron-builder --win portable --x64 --publish never",
+    "build:linux": "electron-builder --linux --x64 --publish never",
+    "build:all": "electron-builder --win portable --linux AppImage deb --x64 --publish never"
   },
   "devDependencies": {
     "electron": "31.7.7",
@@ -42,6 +44,31 @@
     },
     "portable": {
       "artifactName": "Lumina-${version}-portable.exe"
+    },
+    "linux": {
+      "target": [
+        { "target": "AppImage", "arch": ["x64"] },
+        { "target": "deb", "arch": ["x64"] },
+        { "target": "tar.gz", "arch": ["x64"] }
+      ],
+      "icon": "icon.png",
+      "category": "Utility",
+      "synopsis": "Lumina — sovereign digital companion",
+      "description": "Lumina is your sovereign digital companion — chat, the 3·6·9 Phosphoros Codex, Soul Signature, the Surface OS Oracle, and a private encoded identity vault. All under a single window with global Ctrl+Shift+L summon.",
+      "artifactName": "Lumina-${version}-linux-${arch}.${ext}",
+      "desktop": {
+        "Name": "Lumina",
+        "Comment": "Sovereign digital companion",
+        "Categories": "Utility;Network;",
+        "Keywords": "lumina;oracle;ai;companion;"
+      }
+    },
+    "appImage": {
+      "artifactName": "Lumina-${version}-linux-${arch}.AppImage"
+    },
+    "deb": {
+      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libdrm2", "libgbm1", "libxcb-dri3-0"],
+      "artifactName": "Lumina-${version}-linux-${arch}.deb"
     },
     "extraMetadata": {
       "homepage": "https://lumina.local"
