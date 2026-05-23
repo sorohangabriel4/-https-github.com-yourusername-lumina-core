@@ -1175,6 +1175,25 @@ function LuminaCore() {
   // 👄 Active viseme plan cancel handle (Ω Supreme)
   const visemeCancelRef = useRef<(() => void) | null>(null);
   const speakTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 🎙 Currently-selected native voice id (or web voice name) — set via /voice
+  //    screen. Hydrated at mount + on focus so a fresh pick from /voice takes
+  //    effect immediately when the user returns. Read by speak() before every
+  //    utterance.
+  const selectedVoiceIdRef = useRef<string>("");
+  useEffect(() => {
+    let alive = true;
+    const hydrate = async () => {
+      try {
+        const v = await AsyncStorage.getItem("lumina_voice_id");
+        if (alive) selectedVoiceIdRef.current = v || "";
+      } catch {}
+    };
+    hydrate();
+    // Re-hydrate every time the app comes into focus / changes route, since
+    // the /voice screen writes to AsyncStorage but doesn't push events.
+    const id = setInterval(hydrate, 4000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
 
   // rate varies subtly per user (hash-seeded): 0.90 – 1.00.
   // Evolution core refines this over time — we fall back if not initialized.
@@ -1215,6 +1234,9 @@ function LuminaCore() {
 
     const rate = personalRate();
     const pitch = personalPitch();
+    // 🎙 selected voice — set via /voice screen; falls back to system default.
+    //    Read from a ref hydrated by a useEffect at mount (see selectedVoiceIdRef).
+    const selectedVoiceId = selectedVoiceIdRef.current || "";
 
     try {
       if (Platform.OS === "web") {
@@ -1234,6 +1256,17 @@ function LuminaCore() {
         utter.lang = "en-US";
         utter.pitch = pitch;
         utter.rate = rate;
+        // 🎙 Apply user-chosen voice if available
+        if (selectedVoiceId) {
+          try {
+            const all: SpeechSynthesisVoice[] = (w.speechSynthesis?.getVoices?.() || []) as any;
+            const match = all.find((v) => v.name === selectedVoiceId);
+            if (match) {
+              (utter as any).voice = match;
+              utter.lang = match.lang || utter.lang;
+            }
+          } catch {}
+        }
         // 👄 Viseme driver — fire per-word on real speech boundaries for
         //   precise sync (web only). Keep a fallback word timer in case
         //   onboundary is not supported by this voice.
@@ -1295,6 +1328,8 @@ function LuminaCore() {
         language: "en-US",
         pitch,
         rate,
+        // 🎙 Apply user-chosen voice on iOS/Android (no-op if undefined)
+        ...(selectedVoiceId ? { voice: selectedVoiceId } : {}),
         onDone: () => {
           try { visemeCancelRef.current?.(); visemeCancelRef.current = null; } catch {}
           VisemeBus.set("rest");

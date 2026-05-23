@@ -125,6 +125,13 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     };
   }
 
+  // 🎙 Voice Settings — pick a different native voice
+  if (
+    /\b(voice settings|change voice|pick voice|select voice|her voice|choose voice|voice picker|different voice|new voice)\b/.test(lower)
+  ) {
+    return { path: "/voice", reply: "Choose her voice." };
+  }
+
   // Voice ON
   if (
     /^\s*(speak|unmute|talk to me)\s*$/.test(lower) ||
