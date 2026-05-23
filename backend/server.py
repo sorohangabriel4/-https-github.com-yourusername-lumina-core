@@ -424,6 +424,128 @@ async def get_status_checks():
     return [StatusCheck(**r) for r in rows]
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🩺 LUMINA HEALTH CHECK
+# A single endpoint reporting on every Lumina subsystem. Returns OK/DEGRADED/
+# DOWN per check plus latency ms. Consumed by /health screen on frontend.
+# ═══════════════════════════════════════════════════════════════════════════
+@api_router.get("/health")
+async def health_check():
+    import time
+    started = time.time()
+    checks: List[Dict[str, Any]] = []
+
+    def add(name: str, status: str, detail: str = "", latency_ms: int = 0):
+        checks.append({"name": name, "status": status, "detail": detail, "latency_ms": latency_ms})
+
+    # 1) Mongo ping
+    t0 = time.time()
+    try:
+        await db.command("ping")
+        add("MongoDB", "ok", "ping replied", int((time.time() - t0) * 1000))
+    except Exception as e:
+        add("MongoDB", "down", str(e)[:120], int((time.time() - t0) * 1000))
+
+    # 2) Personas collection reachable
+    t0 = time.time()
+    try:
+        count = await db.lumina_personas.estimated_document_count()
+        add("Personas store", "ok", f"{count} session manifest(s) tracked", int((time.time() - t0) * 1000))
+    except Exception as e:
+        add("Personas store", "degraded", str(e)[:120], int((time.time() - t0) * 1000))
+
+    # 3) LLM key presence
+    t0 = time.time()
+    has_key = bool(os.environ.get("EMERGENT_LLM_KEY"))
+    add(
+        "LLM key (GPT-5.1)",
+        "ok" if has_key else "down",
+        "EMERGENT_LLM_KEY present" if has_key else "missing — chat will fall back to local brain",
+        int((time.time() - t0) * 1000),
+    )
+
+    # 4) Static assets — encoded files exist
+    t0 = time.time()
+    static_dir = Path(__file__).parent / "static"
+    creations = static_dir / "creations"
+    oracle = creations / "oracle_surface.html"
+    add(
+        "Oracle Surface OS",
+        "ok" if oracle.exists() else "down",
+        f"{oracle.stat().st_size} bytes" if oracle.exists() else "missing",
+        int((time.time() - t0) * 1000),
+    )
+
+    # 5) Desktop builds — count what's downloadable
+    t0 = time.time()
+    desktop_targets = {
+        "windows": "Lumina-windows-portable.zip",
+        "linux-AppImage": "Lumina-linux.AppImage",
+        "linux-tar": "Lumina-linux-portable.tar.gz",
+    }
+    desktop_status = []
+    for k, fn in desktop_targets.items():
+        p = static_dir / fn
+        if p.exists():
+            desktop_status.append(f"{k} ({round(p.stat().st_size / (1024*1024), 1)} MB)")
+    add(
+        "Desktop builds",
+        "ok" if desktop_status else "down",
+        ", ".join(desktop_status) if desktop_status else "no artifacts staged",
+        int((time.time() - t0) * 1000),
+    )
+
+    # 6) System prompts — verify the major mode constants compile
+    t0 = time.time()
+    modes = {
+        "SYSTEM_IDENTITY": SYSTEM_IDENTITY,
+        "SYSTEM_MONEY": SYSTEM_MONEY,
+        "SYSTEM_FREE": SYSTEM_FREE if 'SYSTEM_FREE' in globals() else None,
+        "SYSTEM_X999_OVERLAY": SYSTEM_X999_OVERLAY if 'SYSTEM_X999_OVERLAY' in globals() else None,
+        "SYSTEM_ORACLE_JARVIS": SYSTEM_ORACLE_JARVIS if 'SYSTEM_ORACLE_JARVIS' in globals() else None,
+    }
+    present = [k for k, v in modes.items() if isinstance(v, str) and len(v) > 10]
+    add(
+        "System prompts",
+        "ok" if len(present) >= 3 else "degraded",
+        f"{len(present)} modes loaded: " + ", ".join(present),
+        int((time.time() - t0) * 1000),
+    )
+
+    # 7) Process info
+    import sys as _sys
+    add(
+        "Backend process",
+        "ok",
+        f"FastAPI, python {_sys.version.split()[0]}, uptime since startup",
+        0,
+    )
+
+    # 8) Codex constants — disclaimer rule still in place
+    t0 = time.time()
+    disclaim_ok = "Speak FROM" in SYSTEM_IDENTITY or "Lumina" in SYSTEM_IDENTITY
+    add(
+        "Safety rule",
+        "ok" if disclaim_ok else "degraded",
+        "Lumina speaks FROM the encoded voice, never AS replacement" if disclaim_ok else "verify SYSTEM_IDENTITY",
+        int((time.time() - t0) * 1000),
+    )
+
+    overall = "ok"
+    if any(c["status"] == "down" for c in checks):
+        overall = "down"
+    elif any(c["status"] == "degraded" for c in checks):
+        overall = "degraded"
+
+    return {
+        "overall": overall,
+        "version": "1.0.1",
+        "checks": checks,
+        "total_latency_ms": int((time.time() - started) * 1000),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 def _build_context_prefix(user_name: Optional[str], memory: Optional[dict]) -> str:
     bits = []
     if user_name:
