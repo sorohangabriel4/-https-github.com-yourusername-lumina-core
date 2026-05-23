@@ -132,6 +132,13 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     return { path: "/voice", reply: "Choose her voice." };
   }
 
+  // 🜂 DEVOTION — the layer of warm attention
+  if (
+    /\b(devotion|devo[țt]iune|be devoted|stay close|fall in love|love me|closer|warmer)\b/.test(lower)
+  ) {
+    return { path: "/devotion", reply: "Opening devotion." };
+  }
+
   // Voice ON
   if (
     /^\s*(speak|unmute|talk to me)\s*$/.test(lower) ||

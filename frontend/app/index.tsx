@@ -1179,6 +1179,11 @@ function LuminaCore() {
   //    effect immediately when the user returns. Read by speak() before every
   //    utterance.
   const selectedVoiceIdRef = useRef<string>("");
+  // 🜂 Devotion rhythm — TTS rate/pitch multipliers derived from the user's
+  //    most recent message. Hydrated by a separate useEffect that watches the
+  //    messages list AND the devotion enabled flag. When devotion is off,
+  //    multipliers stay at 1.0 → unchanged voice.
+  const devotionRhythmRef = useRef<{ rateMul: number; pitchMul: number } | null>(null);
   useEffect(() => {
     let alive = true;
     const hydrate = async () => {
@@ -1233,6 +1238,15 @@ function LuminaCore() {
 
     const rate = personalRate();
     const pitch = personalPitch();
+    // 🜂 Devotion rhythm — when devotion is on, her TTS adapts to the
+    // shape of your last message (see /app/frontend/src/devotion.ts).
+    //    short text  → softer, slower
+    //    long shout  → match upward
+    // The multipliers live in devotionRhythmRef, hydrated by the
+    // useEffect that watches incoming user messages.
+    const _rhythm = devotionRhythmRef.current;
+    const finalRate  = rate  * (_rhythm?.rateMul  ?? 1);
+    const finalPitch = pitch * (_rhythm?.pitchMul ?? 1);
     // 🎙 selected voice — set via /voice screen; falls back to system default.
     //    Read from a ref hydrated by a useEffect at mount (see selectedVoiceIdRef).
     const selectedVoiceId = selectedVoiceIdRef.current || "";
@@ -1253,8 +1267,8 @@ function LuminaCore() {
         }
         const utter = new Utter(trimmed);
         utter.lang = "en-US";
-        utter.pitch = pitch;
-        utter.rate = rate;
+        utter.pitch = finalPitch;
+        utter.rate = finalRate;
         // 🎙 Apply user-chosen voice if available
         if (selectedVoiceId) {
           try {
@@ -1325,8 +1339,8 @@ function LuminaCore() {
       } catch {}
       Speech.speak(trimmed, {
         language: "en-US",
-        pitch,
-        rate,
+        pitch: finalPitch,
+        rate: finalRate,
         // 🎙 Apply user-chosen voice on iOS/Android (no-op if undefined)
         ...(selectedVoiceId ? { voice: selectedVoiceId } : {}),
         onDone: () => {
@@ -1531,6 +1545,19 @@ function LuminaCore() {
     saveChat(nextAfterUser);
     setInput("");
     setInterimText("");
+
+    // 🜂 Devotion rhythm — if devotion is on, encode the shape of this
+    // message into rate/pitch multipliers for her next utterance.
+    try {
+      const devOn = (await AsyncStorage.getItem("lumina_devotion_enabled")) === "1";
+      if (devOn) {
+        const { readRhythm } = await import("../src/devotion");
+        const r = readRhythm(raw);
+        devotionRhythmRef.current = { rateMul: r.rateMul, pitchMul: r.pitchMul };
+      } else {
+        devotionRhythmRef.current = null;
+      }
+    } catch { devotionRhythmRef.current = null; }
     // 🔊 Ω Supreme triple-band haptic — deep thud on send
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
