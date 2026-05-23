@@ -12,12 +12,71 @@ export default function Root({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, shrink-to-fit=no"
         />
+
+        {/* 🜂 PWA — Progressive Web App manifest + theming
+            On Windows 10/11 Edge & Chrome surface an "Install Lumina" button
+            in the address bar. Once installed, Lumina runs as a real desktop
+            window with its own taskbar icon, start-menu entry, and offline
+            shell (see /sw.js for the service-worker cache strategy). */}
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content="#00ffff" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#00ffff" media="(prefers-color-scheme: light)" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="apple-mobile-web-app-title" content="Lumina" />
+        <meta name="application-name" content="Lumina" />
+        <meta name="msapplication-TileColor" content="#000000" />
+        <meta name="msapplication-TileImage" content="/icon-192.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+        <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+
         {/*
           Disable body scrolling on web to make ScrollView components work correctly.
           If you want to enable scrolling, remove `ScrollViewStyleReset` and
           set `overflow: auto` on the body style below.
         */}
         <ScrollViewStyleReset />
+
+        {/* 🜂 Register the service worker (silent on http; only registers on https
+            and localhost, which is the spec). Failures are swallowed so dev
+            previews don't crash. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){
+              if (typeof window === 'undefined') return;
+              if (!('serviceWorker' in navigator)) return;
+              window.addEventListener('load', function(){
+                navigator.serviceWorker.register('/sw.js', { scope: '/' })
+                  .then(function(reg){
+                    // eslint-disable-next-line no-console
+                    console.log('[Lumina] SW registered scope=' + reg.scope);
+                  })
+                  .catch(function(err){
+                    // eslint-disable-next-line no-console
+                    console.warn('[Lumina] SW registration failed', err);
+                  });
+              });
+              // Expose the install prompt so the app can offer "Install Lumina"
+              // from inside the chat UI when desired.
+              window.__luminaInstallPrompt = null;
+              window.addEventListener('beforeinstallprompt', function(e){
+                e.preventDefault();
+                window.__luminaInstallPrompt = e;
+                try {
+                  window.dispatchEvent(new CustomEvent('lumina:installable'));
+                } catch(_) {}
+              });
+              window.addEventListener('appinstalled', function(){
+                window.__luminaInstallPrompt = null;
+                try {
+                  window.dispatchEvent(new CustomEvent('lumina:installed'));
+                } catch(_) {}
+              });
+            })();`,
+          }}
+        />
+
         {/* 🩹 Polyfill for Safari/iOS/desktop web — @jamsch/expo-speech-recognition's
             web shim accesses many Web Speech API globals at module-load time.
             Browsers without that API (Safari, in-app webviews) crash before React
