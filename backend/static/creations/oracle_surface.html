@@ -553,6 +553,32 @@
         DOM.input.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !DOM.input.disabled) processInput();
         });
+
+        // 🜂 Native voice bridge — receive transcriptions from the React
+        // Native overlay (oracle.tsx) via postMessage and feed them through
+        // the same processInput() pipeline as typed input.
+        window.addEventListener('message', (ev) => {
+            try {
+                const raw = ev.data;
+                if (!raw) return;
+                let msg = raw;
+                if (typeof raw === 'string') {
+                    if (raw[0] !== '{') return;
+                    msg = JSON.parse(raw);
+                }
+                if (!msg || msg.type !== 'lumina:voice') return;
+                const text = String(msg.text || '').trim();
+                if (!text) return;
+                if (DOM.input.disabled) return;
+                DOM.input.value = text;
+                // brief pulse so the user sees the injected text before send
+                DOM.input.classList.add('blinking-cursor');
+                setTimeout(() => {
+                    DOM.input.classList.remove('blinking-cursor');
+                    processInput();
+                }, 180);
+            } catch (e) {}
+        });
     </script>
 </body>
 </html>
