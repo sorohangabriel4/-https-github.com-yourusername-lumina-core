@@ -1258,6 +1258,23 @@ async def desktop_linux_tar():
     return _serve_desktop_artifact("linux-tar")
 
 
+@api_router.get("/desktop/ios")
+async def desktop_ios_xcode():
+    """Stream the iOS Xcode project ZIP. Open the unzipped folder in Xcode on
+    a Mac, set your Apple ID team in Signing & Capabilities, and build to a
+    connected iPhone. ~1.1 MB. Native iOS only — Lumina via the public web
+    URL is the cross-platform alternative."""
+    fp = Path(__file__).parent / "static" / "Lumina-ios-xcode.zip"
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail="iOS Xcode project not built yet")
+    return _FileResponse(
+        path=str(fp),
+        media_type="application/zip",
+        filename="Lumina-ios-xcode.zip",
+        headers={"Content-Disposition": 'attachment; filename="Lumina-ios-xcode.zip"'},
+    )
+
+
 @api_router.get("/lumina/persona/{session_id}")
 async def get_persona(session_id: str):
     """Return the stored persona (if any). Intended for debug/inspection only —

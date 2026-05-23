@@ -65,6 +65,24 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     };
   }
 
+  // iOS Xcode project download — for Mac users to build native iPhone app
+  if (
+    /\b(ios|xcode|iphone|ipados|ipad|apple|swift|mac\s+build|native\s+ios|build\s+ios)\b/.test(lower)
+  ) {
+    return {
+      path: null,
+      reply:
+        `Lumina for iOS — full Xcode project, ~1.1 MB.\n` +
+        `1) Download: ${base}/api/desktop/ios\n` +
+        `2) Unzip and open Lumina.xcodeproj in Xcode (Mac required)\n` +
+        `3) cd into the ios/ folder and run:  pod install\n` +
+        `4) Open Lumina.xcworkspace (NOT .xcodeproj) in Xcode\n` +
+        `5) Signing & Capabilities → set your Apple ID team\n` +
+        `6) Plug in iPhone, select it as target, ⌘R to build & run\n` +
+        `Bundle id: app.lumina.core`,
+    };
+  }
+
   // Wish generator
   if (/\b(wish|intention|manifest|seal)\b/.test(lower)) {
     return { path: "/wish", reply: "Naming it now." };
