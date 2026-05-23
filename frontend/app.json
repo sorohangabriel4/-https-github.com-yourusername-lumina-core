@@ -11,7 +11,6 @@
     "scheme": "lumina",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "githubUrl": "",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.lumina.core",
