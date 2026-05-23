@@ -1,0 +1,50 @@
+{
+  "name": "lumina-desktop",
+  "version": "1.0.0",
+  "description": "Lumina — sovereign digital companion (Windows desktop wrapper)",
+  "main": "main.js",
+  "private": true,
+  "author": {
+    "name": "Lumina",
+    "email": "lumina@local"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --x64 --publish never",
+    "build:portable": "electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "31.7.7",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "io.lumina.desktop",
+    "productName": "Lumina",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.ico",
+      "icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "Lumina-${version}-portable.exe",
+      "signAndEditExecutable": false,
+      "signingHashAlgorithms": null
+    },
+    "portable": {
+      "artifactName": "Lumina-${version}-portable.exe"
+    },
+    "extraMetadata": {
+      "homepage": "https://lumina.local"
+    }
+  }
+}

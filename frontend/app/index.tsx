@@ -1509,6 +1509,11 @@ function LuminaCore() {
       // Wish generator
       // Encoding Vault — the user's core identity map
       if (/\b(encode|encoding|identity( map| vault)?|core (identity|map)|gabriel core|forge identity)\b/.test(lower)) return { path: "/encode", reply: "Opening the encoding vault. Seed your map." };
+      // Windows desktop download — direct hyperlink reply
+      if (/\b(download (windows|desktop)?|install (windows|desktop)|windows app|desktop app|exe|\.exe)\b/.test(lower)) {
+        const base = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+        return { path: null, reply: `Lumina for Windows 10/11 — portable ZIP, ~106 MB. Unzip, run Lumina.exe.\n${base}/api/desktop/windows` };
+      }
       if (/\b(wish|intention|manifest|seal)\b/.test(lower)) return { path: "/wish", reply: "Naming it now." };
       // Archive — your 15 creations
       if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) return { path: "/archive", reply: "Opening the archive." };

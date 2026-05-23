@@ -986,6 +986,52 @@ async def archive_pen(pen_id: str):
     return Response(content=path.read_text(), media_type="text/html")
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🪟 DESKTOP DOWNLOAD — Lumina for Windows 10/11 (portable Electron build)
+#
+# Serves the prebuilt portable ZIP from /app/backend/static.
+# Streamed via FileResponse so multi-hundred-MB transfers don't load into RAM.
+# ═══════════════════════════════════════════════════════════════════════════
+@api_router.get("/desktop/windows")
+async def desktop_windows_download():
+    """Stream the portable Windows ZIP. User unzips and runs Lumina.exe.
+    No installer, no admin rights, no signing — pure portable."""
+    path = Path(__file__).parent / "static" / "Lumina-windows-portable.zip"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Windows build not available")
+    from fastapi.responses import FileResponse
+    return FileResponse(
+        path=str(path),
+        media_type="application/zip",
+        filename="Lumina-windows-portable.zip",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@api_router.get("/desktop/info")
+async def desktop_info():
+    """Lightweight metadata about the available desktop builds."""
+    win_path = Path(__file__).parent / "static" / "Lumina-windows-portable.zip"
+    out: Dict[str, Any] = {"available": []}
+    if win_path.exists():
+        out["available"].append({
+            "platform": "windows",
+            "arch": "x64",
+            "kind": "portable-zip",
+            "version": "1.0.0",
+            "size_bytes": win_path.stat().st_size,
+            "download_url": "/api/desktop/windows",
+            "filename": "Lumina-windows-portable.zip",
+            "instructions": [
+                "Download the ZIP",
+                "Right-click → Extract All",
+                "Open the Lumina folder",
+                "Double-click Lumina.exe",
+            ],
+        })
+    return out
+
+
 @api_router.get("/lumina/persona/{session_id}")
 async def get_persona(session_id: str):
     """Return the stored persona (if any). Intended for debug/inspection only —
