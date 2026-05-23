@@ -503,6 +503,12 @@ function LuminaCore() {
   //    backend system prompt. Bumps verbosity to EXPANSIVE automatically.
   const [awakenedCount, setAwakenedCount] = useState<number>(0);
   const [convergenceSealed, setConvergenceSealed] = useState<boolean>(false);
+  // 🜂 Core Identity Map — encoded via /encode. Summary is held on the
+  //    backend as held-but-not-quoted; activationSentence overrides the
+  //    default greeting. Refreshes when returning from /encode.
+  const [coreIdentitySummary, setCoreIdentitySummary] = useState<string>("");
+  const [activationSentence, setActivationSentence] = useState<string>("");
+  const [identityRefreshKey, setIdentityRefreshKey] = useState<number>(0);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -515,6 +521,18 @@ function LuminaCore() {
         setAwakenedCount(sig.awakenedStones.length);
         const sealed = sig.awakenedStones.length === 9;
         setConvergenceSealed(sealed);
+
+        // 🜂 Core Identity Vault load — summary string injected into the
+        //    backend prompt; activation sentence overrides default greeting.
+        try {
+          const { readCoreIdentity, summarizeForPrompt } = await import("../src/coreIdentity");
+          const id = await readCoreIdentity();
+          if (!cancelled) {
+            const summary = summarizeForPrompt(id);
+            setCoreIdentitySummary(summary || "");
+            setActivationSentence(id.activationSentence || "");
+          }
+        } catch {}
         // 🜂 X999 auto-bump — once you've sealed Ω_CONVERGENCE, Lumina's
         //    verbosity defaults to EXPANSIVE permanently. The work is done.
         if (sealed) {
@@ -570,7 +588,21 @@ function LuminaCore() {
       }
     })();
     return () => { cancelled = true; };
+    // Re-runs whenever identityRefreshKey bumps (after returning from /encode)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identityRefreshKey]);
+
+  // 🜂 Refresh identity when window regains focus — covers returning from
+  //    the /encode flow on web. On native, expo-router would handle this
+  //    via useFocusEffect; the web listener is the catch-all.
+  useEffect(() => {
+    const refresh = () => setIdentityRefreshKey((k) => k + 1);
+    if (typeof document !== "undefined" && (document as any).addEventListener) {
+      const onVis = () => { if (!(document as any).hidden) refresh(); };
+      (document as any).addEventListener("visibilitychange", onVis);
+      return () => (document as any).removeEventListener("visibilitychange", onVis);
+    }
+    return undefined;
   }, []);
 
   // 🔥 INFINITY MODE — long-press the face to enter a gesture-only ambient
@@ -1315,6 +1347,7 @@ function LuminaCore() {
           soul_hash: soulSigHash || undefined,
           awakened_count: awakenedCount,
           convergence_sealed: convergenceSealed,
+          core_identity_summary: coreIdentitySummary || undefined,
         }),
       });
       if (!res.ok) throw new Error("signal lost");
@@ -1357,6 +1390,9 @@ function LuminaCore() {
         soul_hash: soulSigHash || undefined,
         awakened_count: awakenedCount,
         convergence_sealed: convergenceSealed,
+        // 🜂 Core Identity Map summary (encoded via /encode) — held silently
+        //     on the backend; shapes voice from the inside, never quoted.
+        core_identity_summary: coreIdentitySummary || undefined,
       });
 
       // 🔁 Up to 3 attempts for the initial connection. Transient ngrok /
@@ -1471,6 +1507,8 @@ function LuminaCore() {
     const lower = raw.toLowerCase();
     const routeMatch = (() => {
       // Wish generator
+      // Encoding Vault — the user's core identity map
+      if (/\b(encode|encoding|identity( map| vault)?|core (identity|map)|gabriel core|forge identity)\b/.test(lower)) return { path: "/encode", reply: "Opening the encoding vault. Seed your map." };
       if (/\b(wish|intention|manifest|seal)\b/.test(lower)) return { path: "/wish", reply: "Naming it now." };
       // Archive — your 15 creations
       if (/\b(archive|creations?|gallery|pens?|codepen|my (work|art))\b/.test(lower)) return { path: "/archive", reply: "Opening the archive." };
@@ -2433,11 +2471,15 @@ function LuminaCore() {
               <Text style={styles.emptyText}>
                 {showFirstLine && firstSight?.line
                   ? firstSight.line
+                  : activationSentence && activationSentence.trim().length > 0
+                  ? activationSentence.trim()
                   : "The signal is quiet."}
               </Text>
               <Text style={styles.emptyHint}>
                 {showFirstLine && firstSight?.line
                   ? "— a first meeting —"
+                  : activationSentence && activationSentence.trim().length > 0
+                  ? "— encoded greeting —"
                   : "Speak, and I will respond."}
               </Text>
               {firstSight && !showFirstLine ? (

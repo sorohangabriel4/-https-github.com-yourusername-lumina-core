@@ -29,6 +29,9 @@ export type SoulSignature = {
   awakenedStones: string[];
   exchanges: number;              // count of messages in chat_history
   verbosity: string | null;
+  // 🜂 Encoded Core Identity bundle (from /encode) — folded into the hash so
+  // any change to memories/symbols/frequency/role/activation re-signs the soul.
+  coreIdentity: unknown | null;
   signatureHash: string;          // 16-char hex truncation of SHA-256
 };
 
@@ -96,6 +99,15 @@ export async function readSoulSignature(): Promise<SoulSignature> {
     } catch {}
   }
 
+  // 🜂 Fold the Core Identity Vault (/encode) into the signature so every
+  // change to memories/symbols/frequency/role/activation re-signs the soul.
+  let coreIdentityBundle: unknown = null;
+  try {
+    const { readCoreIdentity, bundleForSignature } = await import("./coreIdentity");
+    const id = await readCoreIdentity();
+    coreIdentityBundle = bundleForSignature(id);
+  } catch {}
+
   const bundle = {
     name,
     firstMet,
@@ -103,6 +115,7 @@ export async function readSoulSignature(): Promise<SoulSignature> {
     verbosity,
     exchanges,
     awakenedStones,
+    coreIdentity: coreIdentityBundle,
   };
 
   let signatureHash = "0000000000000000";
@@ -123,6 +136,7 @@ export async function readSoulSignature(): Promise<SoulSignature> {
     awakenedStones,
     exchanges,
     verbosity,
+    coreIdentity: coreIdentityBundle,
     signatureHash,
   };
 }
