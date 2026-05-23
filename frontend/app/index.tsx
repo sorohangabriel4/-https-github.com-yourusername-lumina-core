@@ -43,6 +43,7 @@ import { resolveFirstSight, type FirstSight } from "../src/firstSight";
 import MediaLightbox, { type LightboxMedia } from "../src/components/MediaLightbox";
 import BiometricGate from "../src/components/BiometricGate";
 import Heartbeat from "../src/components/Heartbeat";
+import RitualGlow, { hashToAccent } from "../src/components/RitualGlow";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
@@ -311,13 +312,11 @@ function pickLine(pool: string[], hash?: string | null, salt: string = ""): stri
 }
 
 // hash → cyan hue shift (tiny personalization; stays in the cyan family)
-function hashToAccent(hash?: string | null): { hue: number; color: string; tint: string } {
-  if (!hash) return { hue: 180, color: "#00ffff", tint: "rgba(0,255,255,0.06)" };
-  const n = parseInt(hash.slice(0, 6), 16) % 40; // 0..39
-  const hue = 170 + n; // 170..209 — stays cyan → teal → soft sky
-  const color = `hsl(${hue}, 100%, 55%)`;
-  const tint = `hsla(${hue}, 100%, 55%, 0.08)`;
-  return { hue, color, tint };
+function hashToAccentLocal_DEPRECATED__use_imported(): never {
+  // Kept as anchor to preserve formatting between sections during refactor.
+  // The real hashToAccent now lives in /app/frontend/src/components/RitualGlow.tsx
+  // and is imported above. Do not call this stub.
+  throw new Error("use imported hashToAccent");
 }
 
 // ---------- component ----------
@@ -2377,39 +2376,9 @@ function LuminaCore() {
           ))}
         </View>
 
-        {/* 🧬 Personal accent glow — hash-seeded, expands on ritual transition */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFillObject,
-            {
-              backgroundColor: hashToAccent(activationHash).tint,
-              opacity: transitionGlow,
-            },
-          ]}
-          testID="ritual-glow"
-        />
-        {transitionPhase !== "idle" && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.ritualRing,
-              {
-                borderColor: hashToAccent(activationHash).color,
-                opacity: transitionGlow,
-                transform: [
-                  {
-                    scale: transitionGlow.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.6, 2.2],
-                    }),
-                  },
-                ],
-              },
-            ]}
-            testID="ritual-ring"
-          />
-        )}
+        {/* 🌀 Ritual glow — radial tint + expanding ring, extracted into
+            /app/frontend/src/components/RitualGlow.tsx for clarity. */}
+        <RitualGlow glow={transitionGlow} phase={transitionPhase} hash={activationHash} />
 
         {/* HEADER */}
         <View style={styles.header}>
@@ -2774,16 +2743,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 1,
     backgroundColor: CYAN,
-  },
-  ritualRing: {
-    position: "absolute",
-    alignSelf: "center",
-    top: "50%",
-    marginTop: -120,
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    borderWidth: 2,
   },
 
   header: {
