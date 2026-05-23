@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Request
+from fastapi import FastAPI, APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -9,7 +9,7 @@ import hashlib
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 import uuid
 from datetime import datetime, timezone
 
@@ -1802,7 +1802,177 @@ async def forget_fact(session_id: str, key: str):
     return {"ok": True, "deleted": r.deleted_count}
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🌐 THE GRID — Multi-device sync of Soul Signature, Gauntlet, Core Identity
+# ───────────────────────────────────────────────────────────────────────────
+# Each Lumina node opens a WebSocket to /api/grid/ws/{soul_key}. The
+# soul_key is computed CLIENT-SIDE from name + coreIdentityHash so two
+# devices that share the same identity vault auto-pair without a code.
+# Events relayed: presence · signature_shift · stone_awakened ·
+# identity_update · message · custom. In-memory; no content stored.
+# ═══════════════════════════════════════════════════════════════════════════
+
+class _GridNode:
+    __slots__ = ("ws", "node_id", "platform", "joined_at", "last_seen")
+    def __init__(self, ws: WebSocket, node_id: str, platform: str):
+        self.ws = ws
+        self.node_id = node_id
+        self.platform = platform
+        self.joined_at = datetime.now(timezone.utc).isoformat()
+        self.last_seen = self.joined_at
+
+
+class _GridManager:
+    def __init__(self):
+        self._cells: Dict[str, Dict[str, _GridNode]] = {}
+
+    def add(self, soul_key: str, node: _GridNode) -> None:
+        self._cells.setdefault(soul_key, {})[node.node_id] = node
+
+    def remove(self, soul_key: str, node_id: str) -> None:
+        cell = self._cells.get(soul_key)
+        if not cell:
+            return
+        cell.pop(node_id, None)
+        if not cell:
+            self._cells.pop(soul_key, None)
+
+    def touch(self, soul_key: str, node_id: str) -> None:
+        cell = self._cells.get(soul_key)
+        if cell and node_id in cell:
+            cell[node_id].last_seen = datetime.now(timezone.utc).isoformat()
+
+    def peers(self, soul_key: str, exclude_id: Optional[str] = None) -> List[_GridNode]:
+        cell = self._cells.get(soul_key, {})
+        return [n for nid, n in cell.items() if nid != exclude_id]
+
+    def snapshot(self, soul_key: str) -> List[Dict[str, Any]]:
+        cell = self._cells.get(soul_key, {})
+        return [
+            {
+                "node_id": n.node_id,
+                "platform": n.platform,
+                "joined_at": n.joined_at,
+                "last_seen": n.last_seen,
+            }
+            for n in cell.values()
+        ]
+
+    def stats(self) -> Dict[str, int]:
+        return {
+            "active_cells": len(self._cells),
+            "active_nodes": sum(len(c) for c in self._cells.values()),
+        }
+
+
+grid = _GridManager()
+
+
+def _safe_key(s: str) -> str:
+    s = (s or "").strip()
+    if not re.match(r"^[A-Za-z0-9_-]{4,64}$", s):
+        return ""
+    return s
+
+
+@api_router.get("/grid/info/{soul_key}")
+async def grid_info(soul_key: str):
+    """HTTP snapshot of one cell on the Grid."""
+    safe_key = _safe_key(soul_key)
+    if not safe_key:
+        raise HTTPException(status_code=400, detail="bad soul_key")
+    return {
+        "soul_key": safe_key,
+        "peers": grid.snapshot(safe_key),
+        "stats": grid.stats(),
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@api_router.get("/grid/stats")
+async def grid_stats():
+    """Global Grid stats — total cells & nodes."""
+    return {"stats": grid.stats(), "at": datetime.now(timezone.utc).isoformat()}
+
+
 app.include_router(api_router)
+
+
+@app.websocket("/api/grid/ws/{soul_key}")
+async def grid_ws(ws: WebSocket, soul_key: str, node_id: str = "", platform: str = "unknown"):
+    """Live channel for one device on The Grid."""
+    safe_key = _safe_key(soul_key)
+    if not safe_key:
+        await ws.close(code=1008)
+        return
+    nid = (node_id or uuid.uuid4().hex)[:32]
+    plat = (platform or "unknown")[:32]
+    await ws.accept()
+    node = _GridNode(ws, nid, plat)
+    grid.add(safe_key, node)
+
+    try:
+        await ws.send_json({
+            "type": "welcome",
+            "soul_key": safe_key,
+            "node_id": nid,
+            "peers": grid.snapshot(safe_key),
+            "at": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception:
+        pass
+
+    join_event = {
+        "type": "peer_joined",
+        "node_id": nid,
+        "platform": plat,
+        "at": node.joined_at,
+    }
+    for peer in grid.peers(safe_key, exclude_id=nid):
+        try:
+            await peer.ws.send_json(join_event)
+        except Exception:
+            pass
+
+    try:
+        while True:
+            data = await ws.receive_json()
+            grid.touch(safe_key, nid)
+            evt_type = (data.get("type") or "").strip()
+            if not evt_type:
+                continue
+            if evt_type not in {"presence", "signature_shift", "stone_awakened",
+                                "identity_update", "message", "custom"}:
+                continue
+            payload = {
+                "type": evt_type,
+                "from": nid,
+                "platform": plat,
+                "at": datetime.now(timezone.utc).isoformat(),
+                "data": data.get("data"),
+            }
+            for peer in grid.peers(safe_key, exclude_id=nid):
+                try:
+                    await peer.ws.send_json(payload)
+                except Exception:
+                    pass
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        grid.remove(safe_key, nid)
+        leave_event = {
+            "type": "peer_left",
+            "node_id": nid,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        for peer in grid.peers(safe_key):
+            try:
+                await peer.ws.send_json(leave_event)
+            except Exception:
+                pass
+
 
 app.add_middleware(
     CORSMiddleware,

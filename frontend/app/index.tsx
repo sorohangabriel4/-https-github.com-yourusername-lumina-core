@@ -1538,6 +1538,8 @@ function LuminaCore() {
       if (/\b(gauntlet|codex|stones|infinity codex|the eight|convergence|999|complete the codex|light bearer|light-bearer)\b/.test(lower)) return { path: "/gauntlet", reply: "Opening the Gauntlet. Eight stones, one fist." };
       // 🩺 HEALTH — system diagnostics, vital signs across every Lumina subsystem
       if (/\b(health|status|diagnostic|diagnostics|vitals?|vital signs|system check|systems check|check (the )?systems?|how (are you|is the system))\b/.test(lower)) return { path: "/health", reply: "Reading vitals." };
+      // 🌐 THE GRID — multi-device sync, woven presence
+      if (/\b(grid|the grid|nodes?|devices|sync (devices?|grid)?|pair (devices?|grid)?|woven|presence|mesh)\b/.test(lower)) return { path: "/grid", reply: "Opening the Grid." };
       // Forget me — clears identity
       if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
         try { forgetMe(); } catch {}
