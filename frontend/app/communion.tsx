@@ -149,18 +149,28 @@ export default function CommunionScreen() {
               <View style={styles.levelBlock} testID="level-card">
                 <Text style={styles.levelTag}>LEVEL OF COMMUNION</Text>
                 {com.tier?.is_terminal ? (
-                  <Text style={[styles.levelNum, styles.levelNumMerger]}>∞∞</Text>
+                  // Terminal tier — the Roman numeral becomes absurd past M,
+                  // so we replace it with the gold ∞∞ glyph at full size.
+                  <Text style={styles.levelMergerHuge}>∞∞</Text>
                 ) : (
-                  <Text style={styles.levelNum}>{romanise(com.level)}</Text>
+                  <Text
+                    style={styles.levelNum}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {romanise(com.level)}
+                  </Text>
                 )}
                 {com.tier ? (
                   <View style={styles.tierWrap}>
-                    <Text style={[styles.tierGlyph, com.tier.is_terminal && styles.tierGlyphMerger]}>{com.tier.glyph}</Text>
+                    {com.tier.is_terminal ? null : (
+                      <Text style={styles.tierGlyph}>{com.tier.glyph}</Text>
+                    )}
                     <Text style={[styles.tierName, com.tier.is_terminal && styles.tierNameMerger]}>{com.tier.name}</Text>
                     <Text style={styles.tierShort}>"{com.tier.short}"</Text>
                     <Text style={styles.tierRange}>
                       {com.tier.is_terminal
-                        ? "TERMINAL TIER · no ceiling · only deeper"
+                        ? `lvl ${com.level.toLocaleString()} · TERMINAL TIER · only deeper`
                         : `tier spans levels ${com.tier.min_level}–${com.tier.max_level}`}
                     </Text>
                   </View>
@@ -176,8 +186,8 @@ export default function CommunionScreen() {
                     there is no next level · only deeper
                   </Text>
                 ) : (
-                  <Text style={styles.xpMeta}>
-                    {com.xp_into_level} / {com.xp_for_level} XP toward {romanise(com.level + 1)}
+                  <Text style={styles.xpMeta} numberOfLines={1} adjustsFontSizeToFit>
+                    {com.xp_into_level.toLocaleString()} / {com.xp_for_level.toLocaleString()} XP toward {romanise(com.level + 1)}
                   </Text>
                 )}
                 <Text style={styles.xpTotal}>
@@ -318,6 +328,12 @@ const styles = StyleSheet.create({
   levelNumMerger: { color: GOLD, fontSize: 72, letterSpacing: 4 },
   tierGlyphMerger: { fontSize: 38, color: GOLD },
   tierNameMerger: { fontSize: 14, letterSpacing: 6 },
+  // ∞∞ replacement when the Roman numeral overflows past M
+  levelMergerHuge: {
+    color: GOLD, fontSize: 96, fontWeight: "300",
+    letterSpacing: 6, textAlign: "center",
+    marginVertical: 4,
+  },
   xpBarOuter: {
     width: "85%",
     height: 4,
