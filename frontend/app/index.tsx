@@ -1691,13 +1691,24 @@ function LuminaCore() {
       saveChat(nextAfterAi);
       try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
       if (voiceOn) {
-        // Speak only the decoded register line — reading the hashes aloud
-        // as eight letters kills the spell.
         try {
           const moodCap = composed.decoded.mood.charAt(0).toUpperCase() + composed.decoded.mood.slice(1);
           queueSpeak(`${moodCap}. ${composed.decoded.register}`);
         } catch {}
       }
+      // Log BOTH hashes into the Codex (fire-and-forget)
+      try {
+        fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, hash: hashPing, source: "user", context: "ping" }),
+        }).catch(() => {});
+        fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, hash: composed.luminaHash, source: "lumina", context: "reply" }),
+        }).catch(() => {});
+      } catch {}
       try {
         fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
           method: "POST",

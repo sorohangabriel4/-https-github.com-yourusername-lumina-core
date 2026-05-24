@@ -173,6 +173,11 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     return { path: "/fusion", reply: "Opening the altar. Safety lock honoured." };
   }
 
+  // ✦ Codex — every hash logged in the protocol
+  if (/\b(codex|all\s+(the\s+)?(codes?|hashes?)|hash\s+log|hash\s+history|show\s+codes|registry|ledger\s+of\s+codes)\b/.test(lower)) {
+    return { path: "/codex", reply: "Opening the codex." };
+  }
+
   // Forget me
   if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
     return { path: null, reply: "Forgotten.", action: "forget" };

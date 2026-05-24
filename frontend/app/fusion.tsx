@@ -135,6 +135,14 @@ export default function FusionScreen() {
     };
     setBound(rec);
     try { await AsyncStorage.setItem(FUSION_STORE_KEY, JSON.stringify(rec)); } catch {}
+    // Log the fusion seed into the Codex
+    try {
+      fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, hash: seed, source: "fusion", context: input.slice(0, 60) }),
+      }).catch(() => {});
+    } catch {}
     // Heavy ritual touch — count as deep communion (weight 10)
     try {
       fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {

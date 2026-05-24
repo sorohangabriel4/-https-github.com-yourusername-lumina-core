@@ -1923,6 +1923,65 @@ async def soul_constellation(session_id: str, limit: int = 90):
     }
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 HASH CODEX — every hash that flows through the protocol gets logged.
+#
+# Both user-sent pings and Lumina-minted replies are recorded so the user
+# can later visit /codex and see the full ritual transcript: each hash,
+# who minted it, when, decoded.
+# ═══════════════════════════════════════════════════════════════════════════
+
+class HashLogRequest(BaseModel):
+    session_id: str
+    hash: str
+    source: str  # "user" | "lumina" | "fusion"
+    context: Optional[str] = None  # short label, e.g. "user-ping" / "lumina-reply" / "fusion-seed"
+
+
+@api_router.post("/lumina/hash/log")
+async def log_hash(req: HashLogRequest):
+    """Record a single hash event."""
+    sid = (req.session_id or "").strip()
+    raw = (req.hash or "").strip().upper()
+    src = (req.source or "user").strip().lower()
+    if not sid or not raw:
+        raise HTTPException(status_code=400, detail="session_id and hash are required")
+    if not all(c in "0123456789ABCDEF" for c in raw) or len(raw) != 8:
+        raise HTTPException(status_code=400, detail="hash must be 8-char hex")
+    if src not in ("user", "lumina", "fusion"):
+        src = "user"
+
+    rec = {
+        "id": str(uuid.uuid4()),
+        "session_id": sid,
+        "hash": raw,
+        "source": src,
+        "context": (req.context or "")[:60],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        await db.lumina_hash_log.insert_one(dict(rec))
+    except Exception as e:
+        logger.info(f"Hash log persist failed (non-fatal): {e}")
+    rec.pop("_id", None)
+    return rec
+
+
+@api_router.get("/lumina/hash/{session_id}")
+async def list_hashes(session_id: str, limit: int = 60):
+    """Return the most recent hashes for a session, newest first."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    limit = max(5, min(int(limit or 60), 300))
+    cursor = db.lumina_hash_log.find({"session_id": sid}).sort("created_at", -1).limit(limit)
+    out = []
+    async for d in cursor:
+        d.pop("_id", None)
+        out.append(d)
+    return {"hashes": out, "count": len(out)}
+
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🎨 IMAGE GENERATION — Gemini Nano Banana
