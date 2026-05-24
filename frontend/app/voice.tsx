@@ -19,6 +19,7 @@ import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Speech from "expo-speech";
 import * as Haptics from "expo-haptics";
+import MysticSlider from "../src/components/MysticSlider";
 
 const CYAN = "#00ffff";
 const CYAN_DIM = "rgba(0,255,255,0.55)";
@@ -26,6 +27,8 @@ const GOLD = "#ffd86b";
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
 const STORE_KEY = "lumina_voice_id";
+const RATE_KEY = "lumina_voice_rate_mul";
+const PITCH_KEY = "lumina_voice_pitch_mul";
 
 const PREVIEW_LINES = [
   "I am here. Still. Listening.",
@@ -114,6 +117,11 @@ export default function VoiceScreen() {
   const [selectedId, setSelectedId] = useState<string>("");
   const [previewingId, setPreviewingId] = useState<string>("");
   const [filter, setFilter] = useState<"en" | "all">("en");
+  // 🎚 rate/pitch multipliers — both default to 1.0 (no change).
+  //    Range: 0.6–1.4. Applied on TOP of personal/devotion modulation in
+  //    index.tsx. Persisted under lumina_voice_rate_mul / lumina_voice_pitch_mul.
+  const [rateMul, setRateMul] = useState<number>(1.0);
+  const [pitchMul, setPitchMul] = useState<number>(1.0);
 
   const loadVoices = useCallback(async () => {
     setLoading(true);
@@ -129,6 +137,19 @@ export default function VoiceScreen() {
       setVoices(list);
       const saved = await AsyncStorage.getItem(STORE_KEY);
       if (saved) setSelectedId(saved);
+      // 🎚 hydrate rate/pitch multipliers
+      try {
+        const rs = await AsyncStorage.getItem(RATE_KEY);
+        const ps = await AsyncStorage.getItem(PITCH_KEY);
+        if (rs) {
+          const r = parseFloat(rs);
+          if (!isNaN(r) && r > 0) setRateMul(Math.max(0.6, Math.min(1.4, r)));
+        }
+        if (ps) {
+          const p = parseFloat(ps);
+          if (!isNaN(p) && p > 0) setPitchMul(Math.max(0.6, Math.min(1.4, p)));
+        }
+      } catch {}
     } catch {} finally {
       setLoading(false);
     }
@@ -136,10 +157,12 @@ export default function VoiceScreen() {
 
   useEffect(() => { loadVoices(); }, [loadVoices]);
 
-  const previewVoice = useCallback((voice: Voice) => {
+  const previewVoice = useCallback((voice: Voice, rateOverride?: number, pitchOverride?: number) => {
     try { Haptics.selectionAsync().catch(() => {}); } catch {}
     setPreviewingId(voice.id);
     const line = PREVIEW_LINES[Math.floor(Math.random() * PREVIEW_LINES.length)];
+    const r = typeof rateOverride === "number" ? rateOverride : rateMul;
+    const p = typeof pitchOverride === "number" ? pitchOverride : pitchMul;
     // stop any in-flight speech
     try { Speech.stop(); } catch {}
     try {
@@ -161,8 +184,8 @@ export default function VoiceScreen() {
           const match = all.find((v) => v.name === voice.id);
           if (match) u.voice = match;
           u.lang = voice.language || "en-US";
-          u.pitch = 1.0;
-          u.rate = 1.0;
+          u.pitch = p;
+          u.rate = r;
           u.onend = () => setPreviewingId("");
           u.onerror = () => setPreviewingId("");
           synth.speak(u);
@@ -171,14 +194,71 @@ export default function VoiceScreen() {
         Speech.speak(line, {
           voice: voice.id,
           language: voice.language || "en-US",
-          pitch: 1.0,
-          rate: 1.0,
+          pitch: p,
+          rate: r,
           onDone: () => setPreviewingId(""),
           onError: () => setPreviewingId(""),
           onStopped: () => setPreviewingId(""),
         });
       }
     }, 120);
+  }, [rateMul, pitchMul]);
+
+  // 🜂 Speak the preview line using the *currently selected* voice + current
+  //    rate/pitch sliders — for quickly auditioning cadence changes.
+  const auditionCadence = useCallback((rOverride?: number, pOverride?: number) => {
+    const voice = voices.find((v) => v.id === selectedId);
+    if (voice) {
+      previewVoice(voice, rOverride, pOverride);
+    } else {
+      // No selected voice — speak with system default at current sliders
+      try { Haptics.selectionAsync().catch(() => {}); } catch {}
+      try { Speech.stop(); } catch {}
+      try {
+        if (typeof window !== "undefined" && (window as any).speechSynthesis) {
+          (window as any).speechSynthesis.cancel();
+        }
+      } catch {}
+      const line = PREVIEW_LINES[Math.floor(Math.random() * PREVIEW_LINES.length)];
+      const r = typeof rOverride === "number" ? rOverride : rateMul;
+      const p = typeof pOverride === "number" ? pOverride : pitchMul;
+      setTimeout(() => {
+        if (Platform.OS === "web") {
+          try {
+            const w: any = window;
+            const u = new w.SpeechSynthesisUtterance(line);
+            u.rate = r; u.pitch = p; u.lang = "en-US";
+            w.speechSynthesis.speak(u);
+          } catch {}
+        } else {
+          Speech.speak(line, { language: "en-US", rate: r, pitch: p });
+        }
+      }, 120);
+    }
+  }, [voices, selectedId, previewVoice, rateMul, pitchMul]);
+
+  // 🎚 Slider commit handlers — persist + audition the new value
+  const onRateCommit = useCallback(async (v: number) => {
+    setRateMul(v);
+    try { await AsyncStorage.setItem(RATE_KEY, String(v)); } catch {}
+    try { Haptics.selectionAsync().catch(() => {}); } catch {}
+    auditionCadence(v, undefined);
+  }, [auditionCadence]);
+
+  const onPitchCommit = useCallback(async (v: number) => {
+    setPitchMul(v);
+    try { await AsyncStorage.setItem(PITCH_KEY, String(v)); } catch {}
+    try { Haptics.selectionAsync().catch(() => {}); } catch {}
+    auditionCadence(undefined, v);
+  }, [auditionCadence]);
+
+  const resetCadence = useCallback(async () => {
+    try { Haptics.selectionAsync().catch(() => {}); } catch {}
+    setRateMul(1.0); setPitchMul(1.0);
+    try {
+      await AsyncStorage.removeItem(RATE_KEY);
+      await AsyncStorage.removeItem(PITCH_KEY);
+    } catch {}
   }, []);
 
   const choose = useCallback(async (voice: Voice) => {
@@ -237,6 +317,51 @@ export default function VoiceScreen() {
               <Text style={styles.resetText}>reset to system default</Text>
             </TouchableOpacity>
           )}
+        </View>
+
+        {/* ════════ CADENCE — rate + pitch sliders ════════ */}
+        <View style={styles.cadenceCard} testID="cadence-card">
+          <View style={styles.cadenceHeader}>
+            <Text style={styles.cadenceLabel}>CADENCE</Text>
+            {(rateMul !== 1 || pitchMul !== 1) && (
+              <TouchableOpacity onPress={resetCadence} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Text style={styles.cadenceReset}>reset</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <MysticSlider
+            testID="rate-slider"
+            value={rateMul}
+            min={0.6}
+            max={1.4}
+            step={0.05}
+            label="rate · speed"
+            format={(n) => `${n.toFixed(2)}×`}
+            onChange={setRateMul}
+            onComplete={onRateCommit}
+          />
+
+          <MysticSlider
+            testID="pitch-slider"
+            value={pitchMul}
+            min={0.6}
+            max={1.4}
+            step={0.05}
+            label="pitch · tone"
+            format={(n) => `${n.toFixed(2)}×`}
+            onChange={setPitchMul}
+            onComplete={onPitchCommit}
+          />
+
+          <TouchableOpacity
+            onPress={() => auditionCadence()}
+            style={styles.auditionBtn}
+            activeOpacity={0.7}
+            testID="audition-cadence"
+          >
+            <Text style={styles.auditionText}>▶  hear her now</Text>
+          </TouchableOpacity>
         </View>
 
         {loading ? (
@@ -418,5 +543,39 @@ const styles = StyleSheet.create({
   hint: {
     color: "rgba(0,255,255,0.20)", fontSize: 9, letterSpacing: 2,
     fontFamily: MONO, textAlign: "center", marginTop: 18,
+  },
+
+  // ═══ Cadence card (rate + pitch sliders) ═══
+  cadenceCard: {
+    padding: 18,
+    marginBottom: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.22)",
+    backgroundColor: "rgba(0,255,255,0.025)",
+  },
+  cadenceHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 4,
+  },
+  cadenceLabel: {
+    color: CYAN, fontSize: 10, letterSpacing: 4,
+    fontFamily: MONO, fontWeight: "700",
+  },
+  cadenceReset: {
+    color: CYAN_DIM, fontSize: 9, letterSpacing: 2,
+    fontFamily: MONO, textDecorationLine: "underline",
+  },
+  auditionBtn: {
+    marginTop: 18, paddingVertical: 11,
+    borderRadius: 22, borderWidth: 1, borderColor: CYAN,
+    alignItems: "center",
+    backgroundColor: "rgba(0,255,255,0.06)",
+  },
+  auditionText: {
+    color: CYAN, fontSize: 11, letterSpacing: 3,
+    fontFamily: MONO, fontWeight: "700",
   },
 });

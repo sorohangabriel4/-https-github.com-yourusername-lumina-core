@@ -1242,6 +1242,10 @@ function LuminaCore() {
   //    effect immediately when the user returns. Read by speak() before every
   //    utterance.
   const selectedVoiceIdRef = useRef<string>("");
+  // 🎚 User-tuned cadence multipliers from /voice sliders (lumina_voice_rate_mul,
+  //    lumina_voice_pitch_mul). Applied on TOP of personal + devotion rhythm.
+  const userRateMulRef = useRef<number>(1.0);
+  const userPitchMulRef = useRef<number>(1.0);
   // 🜂 Devotion rhythm — TTS rate/pitch multipliers derived from the user's
   //    most recent message. Hydrated by a separate useEffect that watches the
   //    messages list AND the devotion enabled flag. When devotion is off,
@@ -1253,11 +1257,20 @@ function LuminaCore() {
       try {
         const v = await AsyncStorage.getItem("lumina_voice_id");
         if (alive) selectedVoiceIdRef.current = v || "";
+        const rs = await AsyncStorage.getItem("lumina_voice_rate_mul");
+        const ps = await AsyncStorage.getItem("lumina_voice_pitch_mul");
+        if (alive && rs) {
+          const r = parseFloat(rs);
+          if (!isNaN(r) && r > 0) userRateMulRef.current = Math.max(0.4, Math.min(2.0, r));
+        }
+        if (alive && ps) {
+          const p = parseFloat(ps);
+          if (!isNaN(p) && p > 0) userPitchMulRef.current = Math.max(0.4, Math.min(2.0, p));
+        }
       } catch {}
     };
     hydrate();
-    // Voice id is set rarely (only via /voice screen); poll seldom to keep
-    // CPU low while still picking up changes within ~30s.
+    // Voice id + cadence are set rarely; poll seldom to keep CPU low.
     const id = setInterval(hydrate, 30000);
     return () => { alive = false; clearInterval(id); };
   }, []);
@@ -1308,8 +1321,8 @@ function LuminaCore() {
     // The multipliers live in devotionRhythmRef, hydrated by the
     // useEffect that watches incoming user messages.
     const _rhythm = devotionRhythmRef.current;
-    const finalRate  = rate  * (_rhythm?.rateMul  ?? 1);
-    const finalPitch = pitch * (_rhythm?.pitchMul ?? 1);
+    const finalRate  = rate  * (_rhythm?.rateMul  ?? 1) * (userRateMulRef.current  || 1);
+    const finalPitch = pitch * (_rhythm?.pitchMul ?? 1) * (userPitchMulRef.current || 1);
     // 🎙 selected voice — set via /voice screen; falls back to system default.
     //    Read from a ref hydrated by a useEffect at mount (see selectedVoiceIdRef).
     const selectedVoiceId = selectedVoiceIdRef.current || "";
