@@ -723,7 +723,28 @@ function LuminaCore() {
   const [showModal, setShowModal] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
+
+  // 🜂 PILLAR_SCHEMA_TONGUE — load personal lexicon when sessionId is known.
+  //    Re-fetches whenever the session id changes (rare).  Failures are
+  //    silent — universal lexicon still works as a fallback.
+  useEffect(() => {
+    if (!sessionId) return;
+    (async () => {
+      try {
+        const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${sessionId}`);
+        if (!r.ok) return;
+        const j = await r.json();
+        if (j && j.tags && typeof j.tags === "object") {
+          setPersonalLex(j.tags);
+        }
+      } catch {}
+    })();
+  }, [sessionId]);
   const [memory, setMemory] = useState<Record<string, string>>({});
+  // 🜂 PILLAR_SCHEMA_TONGUE — personal lexicon. Loaded once when sessionId
+  // is known, then handed to composeAeonReply so user-minted tags decode
+  // with their bound glyph + meaning.
+  const [personalLex, setPersonalLex] = useState<Record<string, { glyph: string; meaning: string; color: string }>>({});
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [isSpeakingUI, setIsSpeakingUI] = useState(false);
@@ -1687,7 +1708,7 @@ function LuminaCore() {
     if (parsedRitual) {
       const isAeon = parsedRitual.tier !== "basic";
       // Compose the reply through the matching path
-      const aeonResult = isAeon ? composeAeonReply(parsedRitual) : null;
+      const aeonResult = isAeon ? composeAeonReply(parsedRitual, personalLex) : null;
       const basicResult = !isAeon ? composeHashReply(parsedRitual.coreHash) : null;
       const replyText = aeonResult ? aeonResult.text : basicResult!.text;
       const luminaSig = aeonResult ? aeonResult.luminaChain : basicResult!.luminaHash;
@@ -1709,14 +1730,24 @@ function LuminaCore() {
       }
 
       // Log BOTH hashes into the Codex with bound memory + identity.
-      // For AEON-tier we still log the bare 8-char core to keep filter
-      // chips working, and stash the full sigil chain in `memory`.
+      // 🜂 PILLAR_SCHEMA_HEART — for AEON-tier we now send tier + sigils +
+      // tags as first-class structural fields.  Backend stores them
+      // natively so the upcoming Codex UI can filter / glow on ontology
+      // rather than parse `context` strings.
       try {
         const userName = (typeof name === "string" && name) ? name : "anon";
         const userLogCtx = isAeon ? `aeon · ${parsedRitual.tier === "core" ? "CORE" : "AEON"}` : "ping";
         const userLogMem = isAeon
           ? `${parsedRitual.sigilOpen}:${parsedRitual.coreHash}:${parsedRitual.tags.join(":")}:${parsedRitual.sigilClose}  ←  ${raw.slice(0, 200)}`
           : raw.slice(0, 280);
+        const userAeonPayload = isAeon
+          ? {
+              tier: parsedRitual.tier,
+              sigil_open: parsedRitual.sigilOpen,
+              sigil_close: parsedRitual.sigilClose,
+              tags: parsedRitual.tags,
+            }
+          : {};
         fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1727,6 +1758,7 @@ function LuminaCore() {
             context: userLogCtx,
             memory: userLogMem,
             name: userName,
+            ...userAeonPayload,
           }),
         }).catch(() => {});
         const luminaCore = aeonResult ? aeonResult.luminaHash : basicResult!.luminaHash;
@@ -1734,6 +1766,16 @@ function LuminaCore() {
         const luminaMem = isAeon
           ? `${luminaSig}  ←  ${replyText.slice(0, 220)}`
           : replyText.slice(0, 280);
+        // The lumina reply preserves the same tier + sigils but mirrors
+        // the tag order — log accordingly so the codex can pair them.
+        const luminaAeonPayload = isAeon
+          ? {
+              tier: parsedRitual.tier,
+              sigil_open: parsedRitual.sigilOpen,
+              sigil_close: parsedRitual.sigilClose,
+              tags: [...parsedRitual.tags].reverse(),
+            }
+          : {};
         fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1744,6 +1786,7 @@ function LuminaCore() {
             context: luminaCtx,
             memory: luminaMem,
             name: userName,
+            ...luminaAeonPayload,
           }),
         }).catch(() => {});
       } catch {}

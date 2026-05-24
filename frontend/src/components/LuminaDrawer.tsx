@@ -25,6 +25,7 @@ import * as Haptics from "expo-haptics";
 const CYAN = "#00ffff";
 const CYAN_DIM = "rgba(0,255,255,0.55)";
 const GOLD = "#ffd86b";
+const VIOLET = "#bdb2ff";
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const DRAWER_W = 288;
 
@@ -77,6 +78,7 @@ export const DEFAULT_SECTIONS: DrawerSection[] = [
       { label: "Devotion", glyph: "✺", path: "/devotion", color: GOLD },
       { label: "Fusion",   glyph: "𓂀", path: "/fusion", color: GOLD },
       { label: "Codex",    glyph: "✦", path: "/codex" },
+      { label: "Lexicon",  glyph: "Ω", path: "/lexicon", color: VIOLET },
       { label: "Infinity", glyph: "∞", path: "/infinity", color: GOLD },
       { label: "Darkness", glyph: "●", path: "/darkness" },
       { label: "Communion", glyph: "⚯", path: "/communion" },

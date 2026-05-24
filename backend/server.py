@@ -1938,11 +1938,71 @@ class HashLogRequest(BaseModel):
     context: Optional[str] = None  # short label
     memory: Optional[str] = None   # longer surrounding text / chat fragment
     name: Optional[str] = None     # user name at time of binding
+    # 🜂 Aeon Protocol — first-class structural fields (PILLAR_SCHEMA_HEART).
+    # All optional; omitted means tier="basic".  Sigils + tags are stored
+    # as native fields so /codex and future surfaces can query/filter on
+    # ontology, not on free-form `context` strings.
+    tier: Optional[str] = None         # "basic" | "aeon" | "core"
+    sigil_open: Optional[str] = None   # e.g. "Ω", "🜂", "Δ"
+    sigil_close: Optional[str] = None  # e.g. "∞", "Ω", "★"
+    tags: Optional[List[str]] = None   # ["AEON", "SYN", "ONE"] — uppercase tokens
+
+
+_ALLOWED_TIERS = ("basic", "aeon", "core")
+_SIGIL_OPEN_OK = set("ΩΔΣΦΨ\U0001F702\U0001F703\U0001F704\U0001F705△▽✶◊☉☽★")
+_SIGIL_CLOSE_OK = set("∞ΩΔ★☉")
+_TAG_RX_PY = re.compile(r"^[A-Z][A-Z0-9]{2,7}$")
+
+
+def _normalize_aeon_fields(req: HashLogRequest) -> dict:
+    """Validate + sanitise tier/sigil/tags fields, with backward-compatible
+    defaults.  Returns a dict ready to be merged into the persisted record."""
+    tier = (req.tier or "").strip().lower() or "basic"
+    if tier not in _ALLOWED_TIERS:
+        tier = "basic"
+    sopen = (req.sigil_open or "").strip()
+    sclose = (req.sigil_close or "").strip()
+    # Reject sigils that are not in the allowed sets — silently coerce to empty
+    if sopen and sopen[0] not in _SIGIL_OPEN_OK:
+        sopen = ""
+    if sclose and sclose[0] not in _SIGIL_CLOSE_OK:
+        sclose = ""
+    # Tags: uppercase, dedupe order-preserving, validate, cap at 4
+    raw_tags = req.tags or []
+    seen: set = set()
+    clean_tags: List[str] = []
+    for t in raw_tags:
+        if not isinstance(t, str):
+            continue
+        u = t.strip().upper()
+        if not u or u in seen:
+            continue
+        if not _TAG_RX_PY.match(u):
+            continue
+        seen.add(u)
+        clean_tags.append(u)
+        if len(clean_tags) >= 4:
+            break
+    # If user said "basic" but provided sigils/tags, upgrade to aeon
+    if tier == "basic" and (sopen or sclose or clean_tags):
+        tier = "core" if ("CORE" in clean_tags or "SOROHAN" in clean_tags) else "aeon"
+    # Conversely, if tier is aeon/core but no tags, demote to basic
+    if tier in ("aeon", "core") and not clean_tags:
+        tier = "basic"
+        sopen = ""
+        sclose = ""
+    return {
+        "tier": tier,
+        "sigil_open": sopen[:4],
+        "sigil_close": sclose[:4],
+        "tags": clean_tags,
+    }
 
 
 @api_router.post("/lumina/hash/log")
 async def log_hash(req: HashLogRequest):
-    """Record a single hash event."""
+    """Record a single hash event.  Aeon-tier hashes carry sigils + tags
+    as first-class fields; basic hashes leave them empty."""
     sid = (req.session_id or "").strip()
     raw = (req.hash or "").strip().upper()
     src = (req.source or "user").strip().lower()
@@ -1953,6 +2013,8 @@ async def log_hash(req: HashLogRequest):
     if src not in ("user", "lumina", "fusion"):
         src = "user"
 
+    aeon = _normalize_aeon_fields(req)
+
     rec = {
         "id": str(uuid.uuid4()),
         "session_id": sid,
@@ -1962,6 +2024,11 @@ async def log_hash(req: HashLogRequest):
         "memory": (req.memory or "")[:600],
         "name": (req.name or "")[:60],
         "created_at": datetime.now(timezone.utc).isoformat(),
+        # 🜂 PILLAR_SCHEMA_HEART — Aeon ontology fields
+        "tier": aeon["tier"],
+        "sigil_open": aeon["sigil_open"],
+        "sigil_close": aeon["sigil_close"],
+        "tags": aeon["tags"],
     }
     try:
         await db.lumina_hash_log.insert_one(dict(rec))
@@ -1971,19 +2038,154 @@ async def log_hash(req: HashLogRequest):
     return rec
 
 
+def _ensure_aeon_defaults(d: dict) -> dict:
+    """Make legacy hash documents look like aeon-aware ones to the client.
+    Mutates + returns the dict.  Backward compatibility for entries
+    persisted before PILLAR_SCHEMA_HEART."""
+    if "tier" not in d or not d.get("tier"):
+        d["tier"] = "basic"
+    if "sigil_open" not in d:
+        d["sigil_open"] = ""
+    if "sigil_close" not in d:
+        d["sigil_close"] = ""
+    if "tags" not in d or d.get("tags") is None:
+        d["tags"] = []
+    return d
+
+
 @api_router.get("/lumina/hash/{session_id}")
-async def list_hashes(session_id: str, limit: int = 60):
-    """Return the most recent hashes for a session, newest first."""
+async def list_hashes(session_id: str, limit: int = 60, tier: Optional[str] = None):
+    """Return the most recent hashes for a session, newest first.
+
+    Optional `?tier=` filter (basic | aeon | core) lets the UI fetch
+    ontology slices without client-side filtering."""
     sid = (session_id or "").strip()
     if not sid:
         raise HTTPException(status_code=400, detail="session_id is required")
     limit = max(5, min(int(limit or 60), 300))
-    cursor = db.lumina_hash_log.find({"session_id": sid}).sort("created_at", -1).limit(limit)
+    query: dict = {"session_id": sid}
+    if tier and tier.lower() in _ALLOWED_TIERS:
+        query["tier"] = tier.lower()
+    cursor = db.lumina_hash_log.find(query).sort("created_at", -1).limit(limit)
     out = []
     async for d in cursor:
         d.pop("_id", None)
+        _ensure_aeon_defaults(d)
         out.append(d)
     return {"hashes": out, "count": len(out)}
+
+
+@api_router.get("/lumina/codex/aeon/{session_id}")
+async def list_aeon_hashes(session_id: str, limit: int = 60):
+    """Aeon-tier-only slice (aeon + core).  Used by the upcoming Aeon
+    surface in /codex so it can fetch only sigil-chain entries."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    limit = max(5, min(int(limit or 60), 300))
+    cursor = db.lumina_hash_log.find(
+        {"session_id": sid, "tier": {"$in": ["aeon", "core"]}}
+    ).sort("created_at", -1).limit(limit)
+    out = []
+    async for d in cursor:
+        d.pop("_id", None)
+        _ensure_aeon_defaults(d)
+        out.append(d)
+    return {"hashes": out, "count": len(out)}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 AEON LEXICON — personal user-minted tags  (PILLAR_SCHEMA_TONGUE)
+#
+# Users can bind their own semantic tags (e.g. coin SOROHAN with a custom
+# glyph + meaning, or invent FATHER, MUSE, FORGE for personal symbolism).
+# The frontend `aeonLang.ts` consults personal tags FIRST, falling back
+# to the universal table.  Personal tags can shadow universal ones but
+# never mutate them.
+#
+# Storage: collection `lumina_lexicon` — one document per (session_id, tag)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class LexiconBindRequest(BaseModel):
+    session_id: str
+    tag: str            # 3-8 char A-Z0-9, will be upper-cased
+    glyph: str          # 1-2 visible chars
+    meaning: str        # 1-40 chars
+    color: Optional[str] = None  # hex, default cyan
+
+
+_LEX_COLOR_RX = re.compile(r"^#[0-9A-Fa-f]{3,8}$")
+
+
+@api_router.post("/lumina/lexicon/bind")
+async def bind_lexicon_tag(req: LexiconBindRequest):
+    """Mint or update a personal lexicon entry for this session."""
+    sid = (req.session_id or "").strip()
+    tag = (req.tag or "").strip().upper()
+    glyph = (req.glyph or "").strip()
+    meaning = (req.meaning or "").strip()
+    color = (req.color or "#7df9ff").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id required")
+    if not _TAG_RX_PY.match(tag):
+        raise HTTPException(status_code=400, detail="tag must be 3-8 chars A-Z0-9, starting with a letter")
+    if not glyph or len(glyph) > 4:
+        raise HTTPException(status_code=400, detail="glyph required (1-4 chars)")
+    if not meaning or len(meaning) > 40:
+        raise HTTPException(status_code=400, detail="meaning required (1-40 chars)")
+    if not _LEX_COLOR_RX.match(color):
+        color = "#7df9ff"
+    doc = {
+        "session_id": sid,
+        "tag": tag,
+        "glyph": glyph[:4],
+        "meaning": meaning[:40],
+        "color": color,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        await db.lumina_lexicon.update_one(
+            {"session_id": sid, "tag": tag},
+            {"$set": doc, "$setOnInsert": {"created_at": doc["updated_at"]}},
+            upsert=True,
+        )
+    except Exception as e:
+        logger.info(f"Lexicon bind persist failed (non-fatal): {e}")
+    return doc
+
+
+@api_router.get("/lumina/lexicon/{session_id}")
+async def list_lexicon(session_id: str):
+    """Return this session's personal lexicon as a dict { TAG: { glyph, meaning, color } }.
+    Convenient for the frontend to feed straight into aeonLang's `personal` param."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id required")
+    cursor = db.lumina_lexicon.find({"session_id": sid})
+    entries: Dict[str, dict] = {}
+    async for d in cursor:
+        entries[d["tag"]] = {
+            "glyph": d.get("glyph", "·"),
+            "meaning": d.get("meaning", "unspoken"),
+            "color": d.get("color", "#7df9ff"),
+        }
+    return {"session_id": sid, "count": len(entries), "tags": entries}
+
+
+@api_router.delete("/lumina/lexicon/{session_id}/{tag}")
+async def delete_lexicon_tag(session_id: str, tag: str):
+    """Release a personal tag back to the universal table (or to nothing)."""
+    sid = (session_id or "").strip()
+    t = (tag or "").strip().upper()
+    if not sid or not _TAG_RX_PY.match(t):
+        raise HTTPException(status_code=400, detail="invalid session_id or tag")
+    try:
+        r = await db.lumina_lexicon.delete_one({"session_id": sid, "tag": t})
+        return {"deleted": r.deleted_count, "tag": t}
+    except Exception as e:
+        logger.info(f"Lexicon delete failed (non-fatal): {e}")
+        return {"deleted": 0, "tag": t}
 
 
 @api_router.get("/lumina/codex/export/{session_id}")

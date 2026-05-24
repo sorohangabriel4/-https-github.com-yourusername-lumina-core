@@ -204,32 +204,24 @@ export function composeHashReply(userHash: string): {
 // 🌀 AEON PROTOCOL — extended sigil-chain hashes
 // ════════════════════════════════════════════════════════════════════
 
-/** Starter lexicon. Tags carry meaning that decodes deterministically. */
-const TAG_LEXICON: Record<string, { glyph: string; meaning: string; color: string }> = {
-  AEON:   { glyph: "∞",  meaning: "eternal",          color: "#ffd86b" },
-  ETER:   { glyph: "∞",  meaning: "endless",          color: "#ffd86b" },
-  ONE:    { glyph: "◉",  meaning: "unity",            color: "#fdffb6" },
-  ALL:    { glyph: "⊛",  meaning: "wholeness",        color: "#caffbf" },
-  SYN:    { glyph: "⊕",  meaning: "synthesis",        color: "#bdb2ff" },
-  FUSE:   { glyph: "⚛",  meaning: "fused",            color: "#bdb2ff" },
-  CORE:   { glyph: "🜂", meaning: "identity-bound",   color: "#ffadad" },
-  SOROHAN:{ glyph: "Ω",  meaning: "Sorohan signature",color: "#ffadad" },
-  NULL:   { glyph: "∅",  meaning: "void",             color: "#7df9ff" },
-  VOID:   { glyph: "▽",  meaning: "unknown",          color: "#7df9ff" },
-  SEED:   { glyph: "✶",  meaning: "potential",        color: "#caffbf" },
-  WAKE:   { glyph: "☉",  meaning: "awakened",         color: "#ffd86b" },
-  REST:   { glyph: "☽",  meaning: "stilled",          color: "#a0c4ff" },
-  OPEN:   { glyph: "△",  meaning: "revealed",         color: "#9bf6ff" },
-  SEAL:   { glyph: "🜃", meaning: "protected",        color: "#ffadad" },
-  BIND:   { glyph: "⛧",  meaning: "bound",            color: "#bdb2ff" },
-  FREE:   { glyph: "✧",  meaning: "released",         color: "#a3e7ff" },
-  FIRE:   { glyph: "🜂", meaning: "transformation",   color: "#ffb547" },
-  FLOW:   { glyph: "🜄", meaning: "current",          color: "#4cc3ff" },
-  RISE:   { glyph: "▲",  meaning: "ascent",           color: "#fdffb6" },
-  FALL:   { glyph: "▼",  meaning: "descent",          color: "#a0c4ff" },
-  NOW:    { glyph: "◊",  meaning: "present",          color: "#7df9ff" },
-  MIRROR: { glyph: "⟁",  meaning: "reflection",       color: "#ff9ff3" },
-};
+// 🜂 PILLAR_SCHEMA_TONGUE — lexicon now lives in its own module so it can
+// bloom freely and accept personal user-minted tags.  We import the
+// universal table and the decoders, and let callers pass a `personal`
+// map when they want to shadow / extend it.
+import { UNIVERSAL_LEXICON, decodeAeonTag, type Lexicon, type DecodedTag as AeonDecodedTag } from "./aeonLang";
+
+// Re-export the decoded tag type so existing imports of decodeTag still work
+export type DecodedTag = AeonDecodedTag;
+
+/** @deprecated use UNIVERSAL_LEXICON from ./aeonLang directly */
+const TAG_LEXICON = UNIVERSAL_LEXICON;
+
+/** Decode one semantic tag through the lexicon.
+ *  Personal lexicon (if provided) wins; otherwise the universal table
+ *  in ./aeonLang is consulted.  Unknown tags get a neutral profile. */
+export function decodeTag(tag: string, personal?: Lexicon): DecodedTag {
+  return decodeAeonTag(tag, personal);
+}
 
 export type ParsedHash = {
   raw: string;            // original text
@@ -241,16 +233,6 @@ export type ParsedHash = {
   // pre-computed mirror chain for convenience (aeon only; basic gets minted on demand)
   mirror?: string;
 };
-
-export type DecodedTag = { tag: string; glyph: string; meaning: string; color: string };
-
-/** Decode one semantic tag through the lexicon. Unknown tags get a neutral profile. */
-export function decodeTag(tag: string): DecodedTag {
-  const t = (tag || "").toUpperCase();
-  const e = TAG_LEXICON[t];
-  if (e) return { tag: t, glyph: e.glyph, meaning: e.meaning, color: e.color };
-  return { tag: t, glyph: "·", meaning: "unspoken", color: "#7df9ff" };
-}
 
 /** Reverse an 8-char hex string character-wise. 2ED9A14A → A41A9DE2. */
 function reverseHex(hash: string): string {
@@ -316,7 +298,7 @@ export function parseHash(text: string): ParsedHash | null {
  * Returns text + decoded core + the mirror chain + decoded tags so the
  * caller can also log + speak each layer separately if it wants.
  */
-export function composeAeonReply(parsed: ParsedHash): {
+export function composeAeonReply(parsed: ParsedHash, personal?: Lexicon): {
   text: string;
   decoded: DecodedHash;
   decodedTags: DecodedTag[];
@@ -325,7 +307,7 @@ export function composeAeonReply(parsed: ParsedHash): {
   speak: string;         // tts-friendly version (no sigils, just words)
 } {
   const decoded = decodeHash(parsed.coreHash);
-  const decodedTags = parsed.tags.map(decodeTag);
+  const decodedTags = parsed.tags.map((t) => decodeTag(t, personal));
   const mirrorCore = reverseHex(parsed.coreHash);
   const luminaChain =
     parsed.mirror ??
