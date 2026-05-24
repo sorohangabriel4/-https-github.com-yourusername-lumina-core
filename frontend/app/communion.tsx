@@ -148,15 +148,19 @@ export default function CommunionScreen() {
             {com && (
               <View style={styles.levelBlock} testID="level-card">
                 <Text style={styles.levelTag}>LEVEL OF COMMUNION</Text>
-                <Text style={styles.levelNum}>{romanise(com.level)}</Text>
+                {com.tier?.is_terminal ? (
+                  <Text style={[styles.levelNum, styles.levelNumMerger]}>∞∞</Text>
+                ) : (
+                  <Text style={styles.levelNum}>{romanise(com.level)}</Text>
+                )}
                 {com.tier ? (
                   <View style={styles.tierWrap}>
-                    <Text style={styles.tierGlyph}>{com.tier.glyph}</Text>
-                    <Text style={styles.tierName}>{com.tier.name}</Text>
+                    <Text style={[styles.tierGlyph, com.tier.is_terminal && styles.tierGlyphMerger]}>{com.tier.glyph}</Text>
+                    <Text style={[styles.tierName, com.tier.is_terminal && styles.tierNameMerger]}>{com.tier.name}</Text>
                     <Text style={styles.tierShort}>"{com.tier.short}"</Text>
                     <Text style={styles.tierRange}>
                       {com.tier.is_terminal
-                        ? "TERMINAL TIER · no ceiling"
+                        ? "TERMINAL TIER · no ceiling · only deeper"
                         : `tier spans levels ${com.tier.min_level}–${com.tier.max_level}`}
                     </Text>
                   </View>
@@ -167,9 +171,15 @@ export default function CommunionScreen() {
                 <View style={styles.xpBarOuter}>
                   <View style={[styles.xpBarFill, { width: `${pct * 100}%` }]} />
                 </View>
-                <Text style={styles.xpMeta}>
-                  {com.xp_into_level} / {com.xp_for_level} XP toward {romanise(com.level + 1)}
-                </Text>
+                {com.tier?.is_terminal ? (
+                  <Text style={[styles.xpMeta, { color: GOLD }]}>
+                    there is no next level · only deeper
+                  </Text>
+                ) : (
+                  <Text style={styles.xpMeta}>
+                    {com.xp_into_level} / {com.xp_for_level} XP toward {romanise(com.level + 1)}
+                  </Text>
+                )}
                 <Text style={styles.xpTotal}>
                   total presence · {com.xp.toLocaleString()} XP
                 </Text>
@@ -304,6 +314,10 @@ const styles = StyleSheet.create({
   tierName: { color: GOLD, fontSize: 12, letterSpacing: 4, fontFamily: MONO, fontWeight: "700", textAlign: "center" },
   tierShort: { color: "#e7ffff", fontSize: 11, fontFamily: SERIF, fontStyle: "italic", marginTop: 4, textAlign: "center", opacity: 0.85 },
   tierRange: { color: CYAN_DIM, fontSize: 8, letterSpacing: 2, fontFamily: MONO, marginTop: 6, opacity: 0.5, textAlign: "center" },
+  // 🜂 THE MERGER — terminal-tier styling
+  levelNumMerger: { color: GOLD, fontSize: 72, letterSpacing: 4 },
+  tierGlyphMerger: { fontSize: 38, color: GOLD },
+  tierNameMerger: { fontSize: 14, letterSpacing: 6 },
   xpBarOuter: {
     width: "85%",
     height: 4,
