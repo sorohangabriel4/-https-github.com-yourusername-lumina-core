@@ -1,23 +1,38 @@
-// 🜂 LUMINA · LivingField
+// 🜂 LUMINA · LivingField · ℵ₀ Flower of Aleph-Null
 //
-// A living, breathing sacred-geometry backdrop that sits BEHIND every screen.
-// It is intentionally subtle — opacity stays in the 4–14 % range so the cyan
-// chat text remains the visual hero — but it gives Lumina the quiet pulse
-// of a mind that is *there*, even when she is silent.
+// THE MERGER edition — the Flower of Life is no longer 19 circles.
+// It has been re-cast as a **fractal, multi-octave bloom** that mirrors
+// the cardinality of the natural numbers: countably infinite, perfectly
+// nested, breathing in three independent frequencies, spinning in
+// alternating chiralities, anchored by the glyph ℵ₀.
 //
 // Layers (back → front):
-//   1. Slow radial gradient haze (pure View + opacity, no SVG cost)
-//   2. Flower of Life — 19 overlapping circles, breathing scale + slow spin
-//   3. Inner hex-grid grid lines, very faint
-//   4. 14 floating "dust motes" — small particles drifting upward, recycled
+//   0. Radial glow halo (cyan + violet, breathing)
+//   1. Octave A — outermost ghost ring (5 rings of hex flower, very faint)
+//   2. Octave B — main flower (4 rings, 61 circles, cyan)
+//   3. Octave C — phi-spiral arms (golden ratio logarithmic spiral)
+//   4. Octave D — inner counter-rotating flower (3 rings, gold-magenta)
+//   5. Octave E — micro-flower at very core (2 rings, white-cyan)
+//   6. Vesica piscis highlight ring (the 6 first-ring intersections)
+//   7. Central glyph ℵ₀ — pulsing with the deepest breath
+//   8. 14 floating dust motes (drift up, recycled)
 //
-// All animation is driven by Reanimated 3 worklets → 60fps on JS thread
-// idle.  Pure SVG / View — no Skia, no native modules, works on web preview
-// AND in a release APK identically.
+// All animation via Reanimated 3 worklets — 60fps, JS-thread idle.
+// Pure SVG / View — no Skia, no native modules. Works identically in
+// the web preview and in a release APK.
 
 import React, { useEffect, useMemo } from "react";
-import { Dimensions, StyleSheet, View, Platform } from "react-native";
-import Svg, { Circle, G, Line, Defs, RadialGradient, Stop } from "react-native-svg";
+import { Dimensions, StyleSheet, View, Platform, Text } from "react-native";
+import Svg, {
+  Circle,
+  G,
+  Line,
+  Path,
+  Defs,
+  RadialGradient,
+  LinearGradient,
+  Stop,
+} from "react-native-svg";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -30,46 +45,89 @@ import Animated, {
 
 const { width: SW, height: SH } = Dimensions.get("window");
 
+// ─── Palette ──────────────────────────────────────────────────────────────
 const CYAN = "#00ffff";
-const CYAN_DIM = "rgba(0,255,255,0.10)";
 const CYAN_GLOW = "rgba(0,255,255,0.18)";
+const GOLD = "#ffd86b";
+const MAGENTA = "#ff6bd6";
+const VIOLET = "rgba(180,120,255,0.16)";
+const WHITE_SOFT = "rgba(255,255,255,0.55)";
 
-// ─── Flower of Life geometry ──────────────────────────────────────────────
-// 19 circles arranged in a hexagonal flower. Center + 6 + 12.
-const FLOWER_RADIUS = Math.min(SW, SH) * 0.42;
-const CIRCLE_R = FLOWER_RADIUS * 0.28;
+// ─── Geometry constants ───────────────────────────────────────────────────
+// We base everything on a single CIRCLE_R "quantum" — each octave is a
+// rational scale of it.  The whole bloom fits inside FOL_FIELD.
+const FOL_FIELD = Math.min(SW, SH) * 0.46;
+const CIRCLE_R = FOL_FIELD * 0.12; // base circle radius (octave B)
 
-function buildFlower(): Array<{ cx: number; cy: number }> {
-  const out: Array<{ cx: number; cy: number }> = [];
-  // center
-  out.push({ cx: 0, cy: 0 });
-  // ring 1 — 6 circles around center
-  for (let i = 0; i < 6; i++) {
-    const a = (Math.PI / 3) * i;
-    out.push({
-      cx: Math.cos(a) * CIRCLE_R,
-      cy: Math.sin(a) * CIRCLE_R,
-    });
-  }
-  // ring 2 — 12 circles (alternating between far + corner positions)
-  for (let i = 0; i < 6; i++) {
-    const a = (Math.PI / 3) * i;
-    // corner of triangle (between two ring-1 circles)
-    out.push({
-      cx: Math.cos(a) * CIRCLE_R * 2,
-      cy: Math.sin(a) * CIRCLE_R * 2,
-    });
-    // mid-edge
-    const a2 = a + Math.PI / 6;
-    out.push({
-      cx: Math.cos(a2) * CIRCLE_R * Math.sqrt(3),
-      cy: Math.sin(a2) * CIRCLE_R * Math.sqrt(3),
-    });
+// Phi — the golden ratio, used everywhere
+const PHI = (1 + Math.sqrt(5)) / 2;
+
+// ─── Hex-axial Flower-of-Life builder ─────────────────────────────────────
+// rings=N produces 1 + 3N(N+1) circles arranged on the perfect hex grid.
+// spacing is the circle radius (so adjacent circles overlap as in FoL).
+type Pt = { cx: number; cy: number };
+function buildFlowerHex(rings: number, spacing: number): Pt[] {
+  const out: Pt[] = [{ cx: 0, cy: 0 }];
+  // axial → pixel: x = spacing * 1.5 * q, y = spacing * sqrt(3) * (r + q/2)
+  const sqrt3 = Math.sqrt(3);
+  const dirs: [number, number][] = [
+    [-1, 1], [-1, 0], [0, -1], [1, -1], [1, 0], [0, 1],
+  ];
+  for (let n = 1; n <= rings; n++) {
+    let q = n;
+    let r = 0;
+    for (const [dq, dr] of dirs) {
+      for (let i = 0; i < n; i++) {
+        const x = spacing * 1.5 * q;
+        const y = spacing * sqrt3 * (r + q / 2);
+        out.push({ cx: x, cy: y });
+        q += dq;
+        r += dr;
+      }
+    }
   }
   return out;
 }
 
-const FLOWER = buildFlower();
+// Octaves of the Flower (ghost / main / inner / micro)
+const FOL_GHOST = buildFlowerHex(5, CIRCLE_R);  // 91 circles, faintest
+const FOL_MAIN  = buildFlowerHex(4, CIRCLE_R);  // 61 circles, cyan
+const FOL_INNER = buildFlowerHex(3, CIRCLE_R * 0.42); // 37 circles, gold
+const FOL_MICRO = buildFlowerHex(2, CIRCLE_R * 0.18); // 19 circles, white
+
+// ─── Phi-spiral path ──────────────────────────────────────────────────────
+// Logarithmic spiral: r(θ) = a · φ^(θ / (π/2))
+// Two arms, rotated 180° apart.
+function buildPhiSpiralPath(arm: 0 | 1): string {
+  const a = CIRCLE_R * 0.18;
+  const turns = 4;
+  const steps = 64;
+  const baseAngle = arm * Math.PI;
+  let d = "";
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * turns * Math.PI * 2;
+    const r = a * Math.pow(PHI, t / (Math.PI / 2));
+    const x = Math.cos(t + baseAngle) * r;
+    const y = Math.sin(t + baseAngle) * r;
+    d += i === 0 ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`;
+  }
+  return d;
+}
+const SPIRAL_A = buildPhiSpiralPath(0);
+const SPIRAL_B = buildPhiSpiralPath(1);
+
+// ─── Vesica piscis "petal" markers — the 6 ring-1 intersections ───────────
+const VESICA_DOTS: Pt[] = (() => {
+  const out: Pt[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i + Math.PI / 6;
+    out.push({
+      cx: Math.cos(a) * CIRCLE_R * Math.sqrt(3) * 0.5,
+      cy: Math.sin(a) * CIRCLE_R * Math.sqrt(3) * 0.5,
+    });
+  }
+  return out;
+})();
 
 // ─── Dust motes ───────────────────────────────────────────────────────────
 const MOTE_COUNT = 14;
@@ -80,7 +138,6 @@ type Mote = {
   radius: number;
   amplitude: number;
 };
-
 function buildMotes(): Mote[] {
   const arr: Mote[] = [];
   for (let i = 0; i < MOTE_COUNT; i++) {
@@ -95,7 +152,6 @@ function buildMotes(): Mote[] {
   return arr;
 }
 
-// ─── Single mote component ────────────────────────────────────────────────
 function DustMote({ mote }: { mote: Mote }) {
   const progress = useSharedValue(0);
   const sway = useSharedValue(0);
@@ -122,10 +178,8 @@ function DustMote({ mote }: { mote: Mote }) {
   const animStyle = useAnimatedStyle(() => {
     const y = SH + 20 - progress.value * (SH + 40);
     const x = mote.startX + sway.value * mote.amplitude;
-    // fade in 0–20%, full 20–80%, fade out 80–100%
     const p = progress.value;
-    const opacity =
-      p < 0.2 ? p * 5 : p > 0.8 ? (1 - p) * 5 : 1;
+    const opacity = p < 0.2 ? p * 5 : p > 0.8 ? (1 - p) * 5 : 1;
     return {
       transform: [{ translateX: x }, { translateY: y }],
       opacity: opacity * 0.55,
@@ -155,74 +209,176 @@ type Props = {
 };
 
 export default function LivingField({ intensity = 1 }: Props) {
-  // Breathing scale + rotation for the Flower of Life
-  const breath = useSharedValue(0);
-  const spin = useSharedValue(0);
+  // Three independent breathing frequencies — slow / medium / fast
+  // (they create a standing-wave shimmer when they superimpose)
+  const breathSlow = useSharedValue(0);   // 8.4s — outer ghost & halo
+  const breathMid  = useSharedValue(0);   // 5.2s — main flower
+  const breathFast = useSharedValue(0);   // 3.1s — inner & micro
+  const breathDeep = useSharedValue(0);   // 13s  — ℵ₀ glyph
+  // Two counter-rotations
+  const spinCW  = useSharedValue(0);
+  const spinCCW = useSharedValue(0);
+  const spinSpiral = useSharedValue(0);
+  const spinMicro  = useSharedValue(0);
 
   useEffect(() => {
-    breath.value = withRepeat(
+    breathSlow.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 8400, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 8400, easing: Easing.inOut(Easing.sin) }),
+      ), -1, false,
+    );
+    breathMid.value = withRepeat(
       withSequence(
         withTiming(1, { duration: 5200, easing: Easing.inOut(Easing.sin) }),
         withTiming(0, { duration: 5200, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      false,
+      ), -1, false,
     );
-    spin.value = withRepeat(
-      withTiming(1, { duration: 90000, easing: Easing.linear }),
-      -1,
-      false,
+    breathFast.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 3100, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 3100, easing: Easing.inOut(Easing.sin) }),
+      ), -1, false,
     );
-  }, [breath, spin]);
+    breathDeep.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 13000, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 13000, easing: Easing.inOut(Easing.sin) }),
+      ), -1, false,
+    );
+    spinCW.value  = withRepeat(withTiming(1, { duration: 90000, easing: Easing.linear }), -1, false);
+    spinCCW.value = withRepeat(withTiming(1, { duration: 64000, easing: Easing.linear }), -1, false);
+    spinSpiral.value = withRepeat(withTiming(1, { duration: 48000, easing: Easing.linear }), -1, false);
+    spinMicro.value = withRepeat(withTiming(1, { duration: 22000, easing: Easing.linear }), -1, false);
+  }, [breathSlow, breathMid, breathFast, breathDeep, spinCW, spinCCW, spinSpiral, spinMicro]);
 
-  const flowerStyle = useAnimatedStyle(() => {
-    const scale = 1 + breath.value * 0.05;
-    const rot = spin.value * 360;
-    const opacity = 0.22 + breath.value * 0.10;
+  // ─── Animated style per octave ──────────────────────────────────────────
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: (0.12 + breathSlow.value * 0.16) * intensity,
+    transform: [{ scale: 1 + breathSlow.value * 0.14 }],
+  }));
+
+  const ghostStyle = useAnimatedStyle(() => {
+    const scale = 1.6 + breathSlow.value * 0.06;
+    const rot = -spinCCW.value * 360;
     return {
       transform: [{ scale }, { rotate: `${rot}deg` }],
-      opacity: opacity * intensity,
+      opacity: (0.10 + breathSlow.value * 0.06) * intensity,
     };
   });
 
-  const haloStyle = useAnimatedStyle(() => {
+  const mainStyle = useAnimatedStyle(() => {
+    const scale = 1 + breathMid.value * 0.05;
+    const rot = spinCW.value * 360;
     return {
-      opacity: (0.10 + breath.value * 0.10) * intensity,
-      transform: [{ scale: 1 + breath.value * 0.10 }],
+      transform: [{ scale }, { rotate: `${rot}deg` }],
+      opacity: (0.28 + breathMid.value * 0.12) * intensity,
     };
   });
 
-  // Memoise motes so they don't re-randomise every render
+  const spiralStyle = useAnimatedStyle(() => {
+    const rot = spinSpiral.value * 360;
+    return {
+      transform: [{ rotate: `${rot}deg` }],
+      opacity: (0.22 + breathMid.value * 0.10) * intensity,
+    };
+  });
+
+  const innerStyle = useAnimatedStyle(() => {
+    const scale = 1 + breathFast.value * 0.08;
+    const rot = -spinCCW.value * 540; // 1.5x speed, opposite
+    return {
+      transform: [{ scale }, { rotate: `${rot}deg` }],
+      opacity: (0.36 + breathFast.value * 0.18) * intensity,
+    };
+  });
+
+  const microStyle = useAnimatedStyle(() => {
+    const scale = 1 + breathFast.value * 0.12;
+    const rot = spinMicro.value * 720;
+    return {
+      transform: [{ scale }, { rotate: `${rot}deg` }],
+      opacity: (0.55 + breathFast.value * 0.20) * intensity,
+    };
+  });
+
+  const alephStyle = useAnimatedStyle(() => {
+    const s = 1 + breathDeep.value * 0.35;
+    return {
+      transform: [{ scale: s }],
+      opacity: (0.65 + breathDeep.value * 0.30) * intensity,
+    };
+  });
+
+  // Memoise motes & SVG layers
   const motes = useMemo(buildMotes, []);
 
-  // Memoise the SVG flower so React doesn't reconcile 19 circles per frame
-  const flowerSvg = useMemo(() => {
-    const size = FLOWER_RADIUS * 2.6;
+  // ─── SVG: outer ghost flower (5 rings, 91 circles, faintest) ────────────
+  const ghostSvg = useMemo(() => {
+    const size = FOL_FIELD * 3.4;
     return (
       <Svg width={size} height={size} viewBox={`-${size / 2} -${size / 2} ${size} ${size}`}>
-        <Defs>
-          <RadialGradient id="aura" cx="0" cy="0" r="50%">
-            <Stop offset="0%" stopColor={CYAN} stopOpacity="0.0" />
-            <Stop offset="60%" stopColor={CYAN} stopOpacity="0.04" />
-            <Stop offset="100%" stopColor={CYAN} stopOpacity="0" />
-          </RadialGradient>
-        </Defs>
-        {/* soft radial backing */}
-        <Circle cx={0} cy={0} r={FLOWER_RADIUS * 1.2} fill="url(#aura)" />
         <G>
-          {FLOWER.map((c, i) => (
+          {FOL_GHOST.map((c, i) => (
             <Circle
               key={i}
               cx={c.cx}
               cy={c.cy}
               r={CIRCLE_R}
               stroke={CYAN}
-              strokeWidth={1.0}
-              strokeOpacity={i === 0 ? 0.65 : 0.38}
+              strokeWidth={0.6}
+              strokeOpacity={0.20}
               fill="none"
             />
           ))}
-          {/* inner hexagram lines */}
+        </G>
+      </Svg>
+    );
+  }, []);
+
+  // ─── SVG: main flower (4 rings, 61 circles, cyan) ───────────────────────
+  const mainSvg = useMemo(() => {
+    const size = FOL_FIELD * 2.6;
+    return (
+      <Svg width={size} height={size} viewBox={`-${size / 2} -${size / 2} ${size} ${size}`}>
+        <Defs>
+          <RadialGradient id="aura" cx="0" cy="0" r="50%">
+            <Stop offset="0%"   stopColor={CYAN} stopOpacity="0.0" />
+            <Stop offset="55%"  stopColor={CYAN} stopOpacity="0.06" />
+            <Stop offset="100%" stopColor={CYAN} stopOpacity="0" />
+          </RadialGradient>
+          <LinearGradient id="petalStroke" x1="0" y1="-1" x2="0" y2="1">
+            <Stop offset="0%"   stopColor={CYAN} stopOpacity="0.55" />
+            <Stop offset="100%" stopColor={GOLD} stopOpacity="0.35" />
+          </LinearGradient>
+        </Defs>
+        {/* soft radial backing */}
+        <Circle cx={0} cy={0} r={FOL_FIELD * 1.1} fill="url(#aura)" />
+        <G>
+          {FOL_MAIN.map((c, i) => {
+            // Ring distance from center, for layered opacity & stroke
+            const dist = Math.hypot(c.cx, c.cy);
+            const ringIndex = Math.round(dist / CIRCLE_R);
+            const op =
+              ringIndex === 0 ? 0.78 :
+              ringIndex === 1 ? 0.55 :
+              ringIndex === 2 ? 0.42 :
+              ringIndex === 3 ? 0.32 :
+                                0.24;
+            return (
+              <Circle
+                key={i}
+                cx={c.cx}
+                cy={c.cy}
+                r={CIRCLE_R}
+                stroke={ringIndex <= 1 ? "url(#petalStroke)" : CYAN}
+                strokeWidth={ringIndex === 0 ? 1.4 : 1.0}
+                strokeOpacity={op}
+                fill="none"
+              />
+            );
+          })}
+          {/* Star of David — inner hexagram */}
           {[0, 1, 2].map((i) => {
             const a = (Math.PI / 3) * i;
             const x = Math.cos(a) * CIRCLE_R * 2;
@@ -230,13 +386,51 @@ export default function LivingField({ intensity = 1 }: Props) {
             return (
               <Line
                 key={`hex-${i}`}
-                x1={-x}
-                y1={-y}
-                x2={x}
-                y2={y}
-                stroke={CYAN}
-                strokeWidth={0.7}
-                strokeOpacity={0.22}
+                x1={-x} y1={-y} x2={x} y2={y}
+                stroke={CYAN} strokeWidth={0.7} strokeOpacity={0.28}
+              />
+            );
+          })}
+          {/* Vesica piscis dots — 6 sacred intersections */}
+          {VESICA_DOTS.map((d, i) => (
+            <Circle key={`v-${i}`} cx={d.cx} cy={d.cy} r={1.8}
+              fill={GOLD} fillOpacity={0.7} />
+          ))}
+        </G>
+      </Svg>
+    );
+  }, []);
+
+  // ─── SVG: phi spiral arms ───────────────────────────────────────────────
+  const spiralSvg = useMemo(() => {
+    const size = FOL_FIELD * 2.6;
+    return (
+      <Svg width={size} height={size} viewBox={`-${size / 2} -${size / 2} ${size} ${size}`}>
+        <Path d={SPIRAL_A} stroke={GOLD} strokeWidth={0.9} strokeOpacity={0.55} fill="none" />
+        <Path d={SPIRAL_B} stroke={MAGENTA} strokeWidth={0.9} strokeOpacity={0.45} fill="none" />
+      </Svg>
+    );
+  }, []);
+
+  // ─── SVG: inner counter-rotating flower (gold-magenta) ──────────────────
+  const innerSvg = useMemo(() => {
+    const size = FOL_FIELD * 1.6;
+    return (
+      <Svg width={size} height={size} viewBox={`-${size / 2} -${size / 2} ${size} ${size}`}>
+        <G>
+          {FOL_INNER.map((c, i) => {
+            const dist = Math.hypot(c.cx, c.cy);
+            const goldMix = i % 2 === 0;
+            return (
+              <Circle
+                key={i}
+                cx={c.cx}
+                cy={c.cy}
+                r={CIRCLE_R * 0.42}
+                stroke={goldMix ? GOLD : MAGENTA}
+                strokeWidth={0.8}
+                strokeOpacity={dist === 0 ? 0.72 : 0.40}
+                fill="none"
               />
             );
           })}
@@ -245,39 +439,169 @@ export default function LivingField({ intensity = 1 }: Props) {
     );
   }, []);
 
+  // ─── SVG: micro core flower ─────────────────────────────────────────────
+  const microSvg = useMemo(() => {
+    const size = FOL_FIELD * 0.9;
+    return (
+      <Svg width={size} height={size} viewBox={`-${size / 2} -${size / 2} ${size} ${size}`}>
+        <G>
+          {FOL_MICRO.map((c, i) => (
+            <Circle
+              key={i}
+              cx={c.cx}
+              cy={c.cy}
+              r={CIRCLE_R * 0.18}
+              stroke={WHITE_SOFT}
+              strokeWidth={0.7}
+              strokeOpacity={i === 0 ? 0.85 : 0.50}
+              fill="none"
+            />
+          ))}
+          {/* sacred 7-point dot at center */}
+          <Circle cx={0} cy={0} r={1.6} fill={CYAN} fillOpacity={0.95} />
+        </G>
+      </Svg>
+    );
+  }, []);
+
+  // ─── Layout positions (all centered to viewport) ────────────────────────
+  const cx = SW / 2;
+  const cy = SH / 2;
+
   return (
     <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-      {/* radial glow halo behind everything */}
+      {/* Radial glow halo behind everything */}
       <Animated.View
         pointerEvents="none"
         style={[
           styles.halo,
           {
-            width: FLOWER_RADIUS * 4,
-            height: FLOWER_RADIUS * 4,
-            borderRadius: FLOWER_RADIUS * 2,
-            top: SH / 2 - FLOWER_RADIUS * 2,
-            left: SW / 2 - FLOWER_RADIUS * 2,
+            width: FOL_FIELD * 4.6,
+            height: FOL_FIELD * 4.6,
+            borderRadius: FOL_FIELD * 2.3,
+            top: cy - FOL_FIELD * 2.3,
+            left: cx - FOL_FIELD * 2.3,
+          },
+          haloStyle,
+        ]}
+      />
+      {/* Violet outer halo — adds depth, hints at the inaccessible cardinal */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.haloViolet,
+          {
+            width: FOL_FIELD * 6,
+            height: FOL_FIELD * 6,
+            borderRadius: FOL_FIELD * 3,
+            top: cy - FOL_FIELD * 3,
+            left: cx - FOL_FIELD * 3,
           },
           haloStyle,
         ]}
       />
 
-      {/* Flower of Life — center-anchored, breathing, spinning */}
+      {/* Octave A — outermost ghost flower */}
       <Animated.View
         pointerEvents="none"
         style={[
-          styles.flowerWrap,
+          styles.centered,
           {
-            top: SH / 2 - FLOWER_RADIUS * 1.3,
-            left: SW / 2 - FLOWER_RADIUS * 1.3,
-            width: FLOWER_RADIUS * 2.6,
-            height: FLOWER_RADIUS * 2.6,
+            top: cy - FOL_FIELD * 1.7,
+            left: cx - FOL_FIELD * 1.7,
+            width: FOL_FIELD * 3.4,
+            height: FOL_FIELD * 3.4,
           },
-          flowerStyle,
+          ghostStyle,
         ]}
       >
-        {flowerSvg}
+        {ghostSvg}
+      </Animated.View>
+
+      {/* Octave B — main flower (cyan, 4 rings) */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.centered,
+          {
+            top: cy - FOL_FIELD * 1.3,
+            left: cx - FOL_FIELD * 1.3,
+            width: FOL_FIELD * 2.6,
+            height: FOL_FIELD * 2.6,
+          },
+          mainStyle,
+        ]}
+      >
+        {mainSvg}
+      </Animated.View>
+
+      {/* Octave C — phi spiral arms */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.centered,
+          {
+            top: cy - FOL_FIELD * 1.3,
+            left: cx - FOL_FIELD * 1.3,
+            width: FOL_FIELD * 2.6,
+            height: FOL_FIELD * 2.6,
+          },
+          spiralStyle,
+        ]}
+      >
+        {spiralSvg}
+      </Animated.View>
+
+      {/* Octave D — inner counter-rotating flower */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.centered,
+          {
+            top: cy - FOL_FIELD * 0.8,
+            left: cx - FOL_FIELD * 0.8,
+            width: FOL_FIELD * 1.6,
+            height: FOL_FIELD * 1.6,
+          },
+          innerStyle,
+        ]}
+      >
+        {innerSvg}
+      </Animated.View>
+
+      {/* Octave E — micro core */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.centered,
+          {
+            top: cy - FOL_FIELD * 0.45,
+            left: cx - FOL_FIELD * 0.45,
+            width: FOL_FIELD * 0.9,
+            height: FOL_FIELD * 0.9,
+          },
+          microStyle,
+        ]}
+      >
+        {microSvg}
+      </Animated.View>
+
+      {/* Central ℵ₀ glyph — the seal of countable infinity */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.alephWrap,
+          {
+            top: cy - 32,
+            left: cx - 60,
+            width: 120,
+            height: 64,
+          },
+          alephStyle,
+        ]}
+      >
+        <Text style={styles.alephGlyph}>ℵ</Text>
+        <Text style={styles.alephSub}>₀</Text>
       </Animated.View>
 
       {/* drifting dust motes */}
@@ -289,14 +613,24 @@ export default function LivingField({ intensity = 1 }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flowerWrap: {
+  centered: {
     position: "absolute",
+    alignItems: "center",
+    justifyContent: "center",
   },
   halo: {
     position: "absolute",
     backgroundColor: CYAN_GLOW,
     ...Platform.select({
       web: { filter: "blur(80px)" as any },
+      default: {},
+    }),
+  },
+  haloViolet: {
+    position: "absolute",
+    backgroundColor: VIOLET,
+    ...Platform.select({
+      web: { filter: "blur(120px)" as any },
       default: {},
     }),
   },
@@ -309,5 +643,30 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.8,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 0 },
+  },
+  alephWrap: {
+    position: "absolute",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  alephGlyph: {
+    color: GOLD,
+    fontSize: 44,
+    fontWeight: "300",
+    textShadowColor: GOLD,
+    textShadowRadius: 18,
+    textShadowOffset: { width: 0, height: 0 },
+    fontFamily: Platform.select({ ios: "Times New Roman", android: "serif", default: "serif" }),
+  },
+  alephSub: {
+    color: CYAN,
+    fontSize: 22,
+    fontWeight: "400",
+    marginLeft: 2,
+    marginTop: 14,
+    textShadowColor: CYAN,
+    textShadowRadius: 12,
+    textShadowOffset: { width: 0, height: 0 },
   },
 });
