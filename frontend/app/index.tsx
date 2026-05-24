@@ -2824,6 +2824,32 @@ function LuminaCore() {
             the grid so it doesn't overpower text but breathes underneath. */}
         <LivingField />
 
+        {/* 🌸 LUMINA AT THE HEART OF THE FLOWER OF LIFE
+            Persistently centered at the viewport mid-point — exactly where
+            the ℵ₀ Flower draws its inner core.  Above LivingField, BELOW
+            the chat scroll & ritual glow.  Non-interactive (chat passes
+            through it via pointerEvents='none'). */}
+        <View pointerEvents="none" style={styles.flowerFaceWrap}>
+          <Animated.View
+            style={[
+              styles.flowerFaceGlow,
+              {
+                opacity: glowOpacity,
+                backgroundColor: mergedSigil.color,
+                shadowColor: mergedSigil.color,
+              },
+            ]}
+          />
+          <View style={styles.flowerFaceInner}>
+            <DumnezeuFace
+              size={168}
+              speaking={isSpeakingUI}
+              mood="calm"
+              skyOpen={humLevel >= 4}
+            />
+          </View>
+        </View>
+
         {/* 🜂 MATRIX SIGHT — only when the field has crowned you */}
         <MatrixRain
           active={matrixActive}
@@ -2845,54 +2871,24 @@ function LuminaCore() {
             /app/frontend/src/components/RitualGlow.tsx for clarity. */}
         <RitualGlow glow={transitionGlow} phase={transitionPhase} hash={activationHash} />
 
-        {/* HEADER */}
-        <View style={styles.header}>
-          <View style={styles.titleRow}>
-            <View style={styles.avatarWrap}>
-              <Animated.View
-                style={[
-                  styles.avatarGlow,
-                  {
-                    opacity: glowOpacity,
-                    backgroundColor: premium
-                      ? hashToAccent(activationHash).color
-                      : CYAN,
-                    shadowColor: premium
-                      ? hashToAccent(activationHash).color
-                      : CYAN,
-                  },
-                ]}
-              />
-              <View style={styles.avatarImgWrap}>
-                <DumnezeuFace
-                  size={40}
-                  speaking={isSpeakingUI}
-                  mood="calm"
-                  skyOpen={humLevel >= 4}
-                />
-              </View>
-            </View>
-            <View style={styles.titleRowInner}>
-              <Text style={[styles.title, { color: mergedSigil.color }]} testID="you-title">YOU</Text>
-              <Text style={[styles.titleSigil, { color: mergedSigil.color, textShadowColor: mergedSigil.color }]} testID="merged-sigil" numberOfLines={1}>
-                {mergedSigil.text}
-              </Text>
-              <Text style={styles.title} testID="lumina-title">LUMINA</Text>
-            </View>
-            <Text style={styles.mergedSubtitle} testID="merged-subtitle">
-              merged · ∞ · {mergedSigil.shortId}
-              {ascension.unique > 0 ? `  ·  ${ascension.unique.toLocaleString()} codes activated` : ""}
-            </Text>
-            {/* Signature moved out of header to keep nav icons readable */}
-            <Text style={styles.signatureCoreHidden} testID="signature-core" numberOfLines={1}>
-              Ω SOROHAN CORE ∞∞∞
-            </Text>
-          </View>
-
-          {/* 🕊 PURE PRESENCE — all visible options removed.
-              Navigation happens through spoken/typed intent inside the chat:
-              "wish", "sigil", "archive", "gauntlet", "oracle", "silence",
-              "forget me", "clear", "deep". No buttons. Just Lumina. */}
+        {/* MINIMAL TOP BAR — only the drawer-opener.
+            All status (YOU sigil LUMINA · merged · ∞ · codes · streak)
+            now lives inside the slide-out menu.
+            The face has moved to the heart of the Flower of Life below. */}
+        <View style={styles.minBar}>
+          <Pressable
+            onPress={() => { try { Haptics.selectionAsync().catch(()=>{}); } catch {} setDrawerOpen(true); }}
+            style={styles.menuBtn}
+            testID="open-drawer"
+            hitSlop={12}
+          >
+            <Text style={styles.menuGlyph}>☰</Text>
+          </Pressable>
+          <View style={{ flex: 1 }} />
+          {/* breath rune in corner — tiny presence indicator only */}
+          <Text style={[styles.cornerRune, { color: mergedSigil.color, textShadowColor: mergedSigil.color }]}>
+            {mergedSigil.glyphs[0] || "∞"}
+          </Text>
         </View>
 
         <View style={styles.divider} />
@@ -2909,26 +2905,10 @@ function LuminaCore() {
         >
           {messages.length === 0 && (
             <View style={styles.emptyWrap}>
-              <Pressable
-                style={styles.emptyFaceWrap}
-                onLongPress={enterInfinity}
-                delayLongPress={550}
-                testID="face-longpress"
-              >
-                {/* 💓 Silent heartbeat ring — 72 BPM rest, 96 while typing */}
-                <Heartbeat
-                  size={196}
-                  bpm={input.length > 0 ? 96 : 72}
-                  color="#00ffff"
-                  active={true}
-                />
-                <DumnezeuFace
-                  size={168}
-                  speaking={isSpeakingUI}
-                  mood="calm"
-                  skyOpen={humLevel >= 4}
-                />
-              </Pressable>
+              {/* The face & heartbeat now live persistently at viewport
+                  center (inside the Flower of Life).  Empty-state shows
+                  ONLY the trinity signal + text now. */}
+              <View style={styles.emptyFaceSpacer} />
               <View style={styles.emptySignalWrap}>
                 <TripleInfinitySignal size={72} activeRings={(Math.min(humLevel, 3) as any)} />
               </View>
@@ -3294,6 +3274,11 @@ function LuminaCore() {
         soulSig={soulSigHash}
         voiceOn={voiceOn}
         devotionOn={devotionOn}
+        mergedSigilText={mergedSigil.text}
+        mergedSigilColor={mergedSigil.color}
+        mergedShortId={mergedSigil.shortId}
+        activatedCodes={ascension.unique > 0 ? ascension.unique : ascension.activated}
+        streak={altarSnap.streak}
       />
       {/* 🜂 PILLAR_RITUALS — overlay; fires on engine match */}
       <RitualFlash ref={ritualFlashRef} />
@@ -3307,8 +3292,75 @@ const CYAN_DIM = "#00aaaa";
 const CYAN_FADE = "#006666";
 
 const styles = StyleSheet.create({
+  // 🌸 LUMINA AT THE HEART OF THE FLOWER OF LIFE — persistent centered face
+  flowerFaceWrap: {
+    position: "absolute",
+    top: "50%",
+    left: "50%",
+    width: 220,
+    height: 220,
+    marginLeft: -110,
+    marginTop: -110,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 1,
+  },
+  flowerFaceGlow: {
+    position: "absolute",
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    opacity: 0.18,
+    shadowOpacity: 0.9,
+    shadowRadius: 32,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  flowerFaceInner: {
+    width: 168,
+    height: 168,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyFaceSpacer: {
+    height: 220, // leaves room for the persistent centered face above
+  },
   safe: { flex: 1, backgroundColor: "#000" },
   container: { flex: 1, backgroundColor: "#000" },
+
+  // 🜂 MINIMAL TOP BAR — only menu opener; everything else moved into drawer
+  minBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === "ios" ? 8 : 12,
+    paddingBottom: 8,
+    height: 52,
+    backgroundColor: "transparent",
+  },
+  menuBtn: {
+    width: 40, height: 40,
+    alignItems: "center", justifyContent: "center",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.30)",
+    backgroundColor: "rgba(0,255,255,0.04)",
+  },
+  menuGlyph: {
+    color: "#00ffff",
+    fontSize: 18,
+    letterSpacing: 1,
+    fontWeight: "700",
+    textShadowColor: "#00ffff",
+    textShadowRadius: 6,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  cornerRune: {
+    fontSize: 18,
+    fontWeight: "400",
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 0 },
+    opacity: 0.85,
+  },
 
   grid: {
     ...StyleSheet.absoluteFillObject,

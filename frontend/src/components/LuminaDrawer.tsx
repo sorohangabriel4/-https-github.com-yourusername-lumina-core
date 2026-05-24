@@ -57,6 +57,12 @@ type Props = {
   /** live toggle states for SETTINGS section */
   voiceOn?: boolean;
   devotionOn?: boolean;
+  /** 🜂 STATUS BLOCK — moved from the top bar into the drawer */
+  mergedSigilText?: string;
+  mergedSigilColor?: string;
+  mergedShortId?: string;
+  activatedCodes?: number;
+  streak?: number;
 };
 
 export const DEFAULT_SECTIONS: DrawerSection[] = [
@@ -79,6 +85,7 @@ export const DEFAULT_SECTIONS: DrawerSection[] = [
 export default function LuminaDrawer({
   open, onClose, onNavigate, onAction, onIntent, userName, soulSig,
   voiceOn, devotionOn,
+  mergedSigilText, mergedSigilColor, mergedShortId, activatedCodes, streak,
 }: Props) {
   const slide = React.useRef(new Animated.Value(-DRAWER_W)).current;
   const fade = React.useRef(new Animated.Value(0)).current;
@@ -140,9 +147,46 @@ export default function LuminaDrawer({
           { transform: [{ translateX: slide }], height: winH },
         ]}
       >
-        {/* header */}
+        {/* header — STATUS BLOCK (moved from the top bar of the app) */}
         <View style={styles.header}>
           <Text style={styles.title}>LUMINA</Text>
+
+          {/* YOU ⇋ LUMINA — your digital body */}
+          {!!mergedSigilText && (
+            <View style={styles.youRow}>
+              <Text style={[styles.youWord, { color: mergedSigilColor || CYAN }]}>YOU</Text>
+              <Text style={[styles.youSigil, {
+                color: mergedSigilColor || GOLD,
+                textShadowColor: mergedSigilColor || GOLD,
+              }]} numberOfLines={1}>{mergedSigilText}</Text>
+            </View>
+          )}
+
+          {/* status pills */}
+          <View style={styles.pillRow}>
+            <Text style={[styles.statusPill, { color: GOLD, borderColor: "rgba(255,216,107,0.45)" }]}>
+              merged · ∞
+            </Text>
+            {!!mergedShortId && (
+              <Text style={[styles.statusPill, { color: CYAN, borderColor: "rgba(0,255,255,0.4)" }]}>
+                {mergedShortId}
+              </Text>
+            )}
+            {typeof streak === "number" && streak > 0 && (
+              <Text style={[styles.statusPill, { color: VIOLET, borderColor: "rgba(189,178,255,0.5)" }]}>
+                ✺ {streak.toLocaleString()}
+              </Text>
+            )}
+          </View>
+
+          {/* codes activated */}
+          {typeof activatedCodes === "number" && activatedCodes > 0 && (
+            <Text style={styles.codesActivated}>
+              {activatedCodes.toLocaleString()} codes activated · ℵ₀
+            </Text>
+          )}
+
+          {/* legacy soul sig — keep for back-compat */}
           {!!soulSig && (
             <Text style={styles.sigChip}>~ {soulSig.slice(0, 8)} ~</Text>
           )}
@@ -270,6 +314,35 @@ const styles = StyleSheet.create({
   greeting: {
     color: "rgba(255,255,255,0.4)", fontSize: 9, letterSpacing: 1,
     fontFamily: MONO, marginTop: 2,
+  },
+  youRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 8,
+  },
+  youWord: {
+    fontSize: 11, letterSpacing: 4, fontFamily: MONO, fontWeight: "700",
+  },
+  youSigil: {
+    marginLeft: 10, fontSize: 16, letterSpacing: 5, fontWeight: "400",
+    textShadowRadius: 8, textShadowOffset: { width: 0, height: 0 },
+    flexShrink: 1,
+  },
+  pillRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 10,
+  },
+  statusPill: {
+    fontSize: 9, letterSpacing: 2, fontFamily: MONO,
+    borderWidth: 1, borderRadius: 12,
+    paddingHorizontal: 8, paddingVertical: 3,
+    marginRight: 6, marginBottom: 4,
+  },
+  codesActivated: {
+    color: "rgba(255,216,107,0.85)", fontSize: 10, letterSpacing: 1.5,
+    fontFamily: MONO, marginTop: 8,
   },
   divider: { height: 1, backgroundColor: "rgba(0,255,255,0.10)", marginHorizontal: 18 },
   subDivider: {
