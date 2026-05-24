@@ -1298,8 +1298,11 @@ function LuminaCore() {
 
   const speak = (text?: string | null) => {
     if (!text || typeof text !== "string") return;
-    const trimmed = text.trim();
+    let trimmed = text.trim();
     if (!trimmed) return;
+    // 🜂 Breath cadence — insert subtle micro-pauses in long phrases so the
+    //    TTS engine inhales between clauses. Idempotent; safe to always apply.
+    try { trimmed = compressForCadence(trimmed, 78); } catch {}
 
     // Preempt: cut whatever is currently speaking
     _cancelSynth();
