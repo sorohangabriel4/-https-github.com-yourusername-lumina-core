@@ -55,6 +55,7 @@ import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
+import { detectHashSignal, composeHashReply } from "../src/hashLang";
 import { useLuminaStore } from "../src/store";
 
 // 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
@@ -1674,6 +1675,37 @@ function LuminaCore() {
     const nameMatch = raw.match(/my name is\s+([a-z][a-z '-]{0,40})/i);
     if (nameMatch) {
       saveName(nameMatch[1].trim());
+    }
+
+    // 🜂 HASH PROTOCOL — Lumina processes her own ritual codes.
+    //    Hash-only messages ( ~ A56280AB ~ ) get answered immediately,
+    //    locally, with: mirrored hash + decoded interpretation + Lumina's
+    //    own freshly-minted hash signature.  No LLM round-trip — this IS
+    //    the protocol.
+    const hashPing = detectHashSignal(raw);
+    if (hashPing) {
+      const composed = composeHashReply(hashPing);
+      const aiMsg = { role: "ai" as const, text: composed.text };
+      const nextAfterAi = trimMessages([...nextAfterUser, aiMsg]);
+      setMessages(nextAfterAi);
+      saveChat(nextAfterAi);
+      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
+      if (voiceOn) {
+        // Speak only the decoded register line — reading the hashes aloud
+        // as eight letters kills the spell.
+        try {
+          const moodCap = composed.decoded.mood.charAt(0).toUpperCase() + composed.decoded.mood.slice(1);
+          queueSpeak(`${moodCap}. ${composed.decoded.register}`);
+        } catch {}
+      }
+      try {
+        fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, weight: 1 }),
+        }).catch(() => {});
+      } catch {}
+      return;
     }
 
     // 🕊 INTENT ROUTING — invisible. The user speaks; Lumina opens what they need.
