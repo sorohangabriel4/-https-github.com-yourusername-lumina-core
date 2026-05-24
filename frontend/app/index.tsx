@@ -46,6 +46,7 @@ import MediaLightbox, { type LightboxMedia } from "../src/components/MediaLightb
 import BiometricGate from "../src/components/BiometricGate";
 import Heartbeat from "../src/components/Heartbeat";
 import RitualGlow, { hashToAccent } from "../src/components/RitualGlow";
+import LivingField from "../src/components/LivingField";
 import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
@@ -2456,6 +2457,10 @@ function LuminaCore() {
         style={styles.container}
         keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
       >
+        {/* 🜂 Living Field — sacred geometry + drifting motes. Sits BEHIND
+            the grid so it doesn't overpower text but breathes underneath. */}
+        <LivingField />
+
         {/* ambient grid lines */}
         <View pointerEvents="none" style={styles.grid}>
           {[...Array(12)].map((_, i) => (

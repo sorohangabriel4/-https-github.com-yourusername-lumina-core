@@ -101,6 +101,23 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     };
   }
 
+  // Complete source bundle (frontend + native scaffolding) — recommended
+  if (
+    /\b(source|complete|full\s+source|sources|src|repo|repository|code\s*base|codebase|all\s+code|entire\s+code)\b/.test(lower)
+  ) {
+    return {
+      path: null,
+      reply:
+        `Lumina — complete source bundle, ~8.7 MB.\n` +
+        `Includes app/, src/ (with BACKEND_URL fix), android/, ios/, and BUILD-INSTRUCTIONS.md.\n` +
+        `1) Download: ${base}/api/desktop/source\n` +
+        `2) unzip Lumina-source-complete.zip && cd frontend\n` +
+        `3) yarn install\n` +
+        `4) yarn expo run:android   (or  run:ios on Mac)\n` +
+        `This bundle prevents ERR_NAME_NOT_RESOLVED in release builds.`,
+    };
+  }
+
   // Wish generator
   if (/\b(wish|intention|manifest|seal)\b/.test(lower)) {
     return { path: "/wish", reply: "Naming it now." };

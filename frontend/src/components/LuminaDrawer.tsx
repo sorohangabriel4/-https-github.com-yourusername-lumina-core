@@ -86,6 +86,7 @@ export const DEFAULT_SECTIONS: DrawerSection[] = [
     items: [
       { label: "iOS · Xcode project",  glyph: "🍎", intent: "ios" },
       { label: "Android · Studio project", glyph: "🤖", intent: "android" },
+      { label: "Source · Complete",    glyph: "🜂", intent: "source" },
       { label: "Windows · portable",   glyph: "🪟", intent: "download windows" },
       { label: "Linux · AppImage",     glyph: "🐧", intent: "linux" },
     ],
