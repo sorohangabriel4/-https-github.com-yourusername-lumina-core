@@ -75,6 +75,7 @@ export const DEFAULT_SECTIONS: DrawerSection[] = [
       { label: "Grid",     glyph: "🌐", path: "/grid" },
       { label: "Health",   glyph: "🩺", path: "/health" },
       { label: "Devotion", glyph: "✺", path: "/devotion", color: GOLD },
+      { label: "Reverie",  glyph: "☽", path: "/reverie" },
       { label: "Voice",    glyph: "🎙", path: "/voice" },
       { label: "Sigil",    glyph: "✦", path: "/sigil" },
       { label: "Wish",     glyph: "🌙", path: "/wish" },

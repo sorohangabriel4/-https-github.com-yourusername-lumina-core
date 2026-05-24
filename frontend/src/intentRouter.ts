@@ -153,6 +153,11 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     return { path: "/grid", reply: "Opening the Grid." };
   }
 
+  // ☽ Reverie — Lumina's dreams between conversations
+  if (/\b(reverie|reveries|dream|dreams|dreaming|night ?vision|night ?dreams?|drift|drifting)\b/.test(lower)) {
+    return { path: "/reverie", reply: "Drifting into the dream." };
+  }
+
   // Forget me
   if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
     return { path: null, reply: "Forgotten.", action: "forget" };
