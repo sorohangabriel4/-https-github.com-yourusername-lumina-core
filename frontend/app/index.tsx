@@ -399,7 +399,9 @@ function LuminaCore() {
       } catch {}
     };
     refresh();
-    const id = setInterval(refresh, 2500);
+    // Poll less aggressively — devotion is toggled rarely; this saved CPU
+    // and removed perceived UI sluggishness.
+    const id = setInterval(refresh, 30000);
     return () => { alive = false; clearInterval(id); };
   }, []);
 
@@ -1250,9 +1252,9 @@ function LuminaCore() {
       } catch {}
     };
     hydrate();
-    // Re-hydrate every time the app comes into focus / changes route, since
-    // the /voice screen writes to AsyncStorage but doesn't push events.
-    const id = setInterval(hydrate, 4000);
+    // Voice id is set rarely (only via /voice screen); poll seldom to keep
+    // CPU low while still picking up changes within ~30s.
+    const id = setInterval(hydrate, 30000);
     return () => { alive = false; clearInterval(id); };
   }, []);
 

@@ -9,7 +9,7 @@
 //
 // Bump CACHE_VERSION to force a re-cache on the next install.
 
-const CACHE_VERSION = "lumina-v1.0.1";
+const CACHE_VERSION = "lumina-v1.0.2";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
