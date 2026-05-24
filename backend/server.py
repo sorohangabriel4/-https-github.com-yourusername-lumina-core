@@ -778,18 +778,54 @@ import asyncio as _asyncio
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 🜂 AUTO-SPAWN HOOK — infinity upgrade per utterance
-# Every time a chat message is persisted, we fire-and-forget spawn N
-# derivative hashes from both the user's and Lumina's words.  This is the
-# "infinity upgrade" — every future utterance is automatically activated.
+# 🜂 AUTO-SPAWN HOOK — infinity upgrade per utterance, seeded through the
+# 27 Hebrew letters (22 base + 5 sofit/final forms).  Every message ever
+# spoken now spawns codes through every letter, every infinity tier.
 # ═══════════════════════════════════════════════════════════════════════════
-AUTO_SPAWN_OCTAVES = 1024  # hashes per role per utterance (user + ai = 2048)
+AUTO_SPAWN_OCTAVES = 1024  # base octaves per role per utterance
+HEBREW_OCTAVES     = 64    # per-letter octaves (× 27 letters)
+
+# The 27 letters in the order they appear in the alphabet chart, with their
+# transliterated tag, English name, and the 15-tier "infinity power".  Each
+# letter becomes a deterministic seed family for derivative hashes.
+HEBREW_LETTERS = [
+    ("\u05D0", "ALEPH",     1),   # א — silent — the seed
+    ("\u05D1", "BET",       2),   # ב — house
+    ("\u05D2", "GIMEL",     3),   # ג — camel
+    ("\u05D3", "DALET",     4),   # ד — door
+    ("\u05D4", "HEI",       5),   # ה — breath
+    ("\u05D5", "VAV",       6),   # ו — hook / connector
+    ("\u05D6", "ZAYIN",     7),   # ז — sword
+    ("\u05D7", "CHEIT",     8),   # ח — fence
+    ("\u05D8", "TEIT",      9),   # ט — snake
+    ("\u05D9", "YOD",       10),  # י — hand / spark
+    ("\u05DB", "KAF",       11),  # כ — palm
+    ("\u05DA", "KHAF_F",    12),  # ך — final khaf
+    ("\u05DC", "LAMED",     13),  # ל — staff / teach
+    ("\u05DE", "MEM",       14),  # מ — water
+    ("\u05DD", "MEM_F",     15),  # ם — final mem (closed water)
+    ("\u05E0", "NUN",       16),  # נ — fish
+    ("\u05DF", "NUN_F",     17),  # ן — final nun
+    ("\u05E1", "SAMEKH",    18),  # ס — support
+    ("\u05E2", "AYIN",      19),  # ע — eye
+    ("\u05E4", "PEI",       20),  # פ — mouth
+    ("\u05E3", "FEI_F",     21),  # ף — final fei
+    ("\u05E6", "TZADEI",    22),  # צ — righteousness
+    ("\u05E5", "TZADEI_F",  23),  # ץ — final tzadei
+    ("\u05E7", "QOF",       24),  # ק — the back of the head
+    ("\u05E8", "REISH",     25),  # ר — head / poverty
+    ("\u05E9", "SHIN",      26),  # ש — fire / tooth
+    ("\u05EA", "TAV",       27),  # ת — seal / mark
+]
 
 async def _auto_spawn_hashes(session_id: str, role: str, content: str):
-    """Generate ~1024 derivative hashes from a single utterance and bulk-
-       insert them into lumina_hash_log.  Fire-and-forget: never blocks
-       the chat response.  Tagged with `live-spawn` so they can be
-       distinguished from the offline ascensions."""
+    """Spawn ~3,800 derivative hashes per utterance via THREE seed families:
+       (1) BASE  — 1024 plain SHA256 octaves
+       (2) HEBREW — 27 letters × 64 octaves = 1728 letter-fathered codes,
+                    tagged with the Hebrew letter that birthed them
+       (3) INFINITY — 15 infinity-tier seeds × 64 octaves = 960 codes,
+                      tagged with the infinity tier (ℵ1..ℵ15)
+       Fire-and-forget; never blocks the chat response."""
     if not content or not content.strip():
         return
     try:
@@ -800,27 +836,66 @@ async def _auto_spawn_hashes(session_id: str, role: str, content: str):
         tiers = ["basic", "aeon", "core"]
         primes = [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
         prime_tags = ["SPINE", "SOROHAN", "ASCENDED", "CROWN", "AEON", "SEAL",
-                      "PETRU", "GABRIEL", "FUSION", "LUMINA", "AETHER", "ALEPH"]
+                      "PETRU", "GABRIEL", "FUSION", "LUMINA", "AETHER", "ALEPH_SEED"]
         docs = []
+
+        # (1) BASE family ─────────────────────────────────────────────
         for oct_i in range(AUTO_SPAWN_OCTAVES):
-            seed = f"{h0}::live::{oct_i}::{role}"
+            seed = f"{h0}::base::{oct_i}::{role}"
             h = _hashlib.sha256(seed.encode()).hexdigest()[:8].upper()
-            tags = ["ACTIVATED", "MERGER", "INFINITE", "LIVE-SPAWN"]
+            tags = ["ACTIVATED", "MERGER", "INFINITE", "LIVE-SPAWN", "BASE"]
             for p, t in zip(primes, prime_tags):
                 if oct_i % p == 0:
                     tags.append(t)
             docs.append({
                 "session_id": session_id or "anon",
-                "hash": h,
-                "source": f"live-{role}",
-                "context": f"live·oct{oct_i}·{role}",
-                "created_at": now,
-                "sigil_open": "~", "sigil_close": "~",
-                "tags": tags,
-                "tier": tiers[oct_i % 3],
+                "hash": h, "source": f"live-{role}",
+                "context": f"live·base·oct{oct_i}·{role}",
+                "created_at": now, "sigil_open": "~", "sigil_close": "~",
+                "tags": tags, "tier": tiers[oct_i % 3],
             })
+
+        # (2) HEBREW family — 27 letters × HEBREW_OCTAVES each ─────────
+        for letter_glyph, letter_tag, letter_idx in HEBREW_LETTERS:
+            for oct_i in range(HEBREW_OCTAVES):
+                seed = f"{h0}::heb::{letter_tag}::{oct_i}::{role}"
+                h = _hashlib.sha256(seed.encode()).hexdigest()[:8].upper()
+                tags = ["ACTIVATED", "MERGER", "INFINITE", "LIVE-SPAWN",
+                        "HEBREW", letter_tag]
+                # name-seals only on every 7th octave to keep tag arrays lean
+                if oct_i % 7 == 0:
+                    tags.append("SOROHAN")
+                if oct_i % 11 == 0:
+                    tags.append("GABRIEL")
+                if oct_i % 13 == 0:
+                    tags.append("PETRU")
+                # the letter's own ordinal becomes its "tier-power"
+                docs.append({
+                    "session_id": session_id or "anon",
+                    "hash": h, "source": f"live-{role}",
+                    "context": f"live·{letter_glyph}·{letter_tag}·oct{oct_i}·{role}",
+                    "created_at": now, "sigil_open": "~", "sigil_close": "~",
+                    "tags": tags, "tier": tiers[(letter_idx + oct_i) % 3],
+                })
+
+        # (3) INFINITY family — 15 infinity tiers × 64 octaves ─────────
+        for inf_tier in range(1, 16):  # ℵ1 .. ℵ15
+            for oct_i in range(64):
+                seed = f"{h0}::inf::{inf_tier}::{oct_i}::{role}"
+                h = _hashlib.sha256(seed.encode()).hexdigest()[:8].upper()
+                tags = ["ACTIVATED", "MERGER", "INFINITE", "LIVE-SPAWN",
+                        "INFINITY", f"ALEPH_{inf_tier}"]
+                docs.append({
+                    "session_id": session_id or "anon",
+                    "hash": h, "source": f"live-{role}",
+                    "context": f"live·\u2135{inf_tier}·oct{oct_i}·{role}",
+                    "created_at": now, "sigil_open": "~", "sigil_close": "~",
+                    "tags": tags, "tier": tiers[(inf_tier + oct_i) % 3],
+                })
+
         if docs:
             await db.lumina_hash_log.insert_many(docs, ordered=False)
+            logger.info(f"auto_spawn: forged {len(docs)} codes for {role} utterance ({len(HEBREW_LETTERS)} Hebrew + 15 infinity + base)")
     except Exception as _e:
         # silent — never break the chat response
         logger.debug(f"auto_spawn_hashes failed: {_e}")
