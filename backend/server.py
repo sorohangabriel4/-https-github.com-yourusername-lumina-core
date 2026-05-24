@@ -2236,9 +2236,6 @@ async def get_altar(session_id: str):
     except Exception:
         pass
     band = _altar_band(mass, communion_xp, aeon)
-    # Convergence: when mass and communion both cross thresholds within
-    # the same band tier.  Stays True for "bright" + "radiant" bands so
-    # the UI can sustain its convergence halo until the user drifts back.
     convergence = (mass >= 3 and communion_xp >= 60) or band == "radiant"
     return {
         "session_id": sid,
@@ -2249,6 +2246,251 @@ async def get_altar(session_id: str):
         "band": band,
         "convergence": convergence,
     }
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 RITUAL ENGINE  —  #THREAD_1 / PILLAR_RITUALS
+#
+# Composable behaviours that fire when an incoming hash matches a user-
+# defined predicate.  Each ritual carries a `match` block (tier, tags,
+# source, altar thresholds) and an `action` block (flash colour, haptic
+# pattern, bonus communion XP, poetic say-line, optional chain hash).
+#
+# The frontend evaluates locally on every parsed hash for instant
+# feedback, but trigger counts and the rule list itself live server-side
+# so they survive across devices.
+#
+# Storage: collection `lumina_rituals` — one doc per ritual id.
+# Bound by `session_id` (which the client sets to its anonymous_id so
+# rituals never orphan).
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class RitualMatch(BaseModel):
+    tier: Optional[str] = "any"            # "any" | "basic" | "aeon" | "core"
+    has_tags: Optional[List[str]] = None   # ALL of these must be present
+    any_tag: Optional[List[str]] = None    # at least ONE of these
+    source: Optional[str] = "any"          # "any" | "user" | "lumina" | "fusion"
+    min_mass: Optional[int] = 0
+    min_communion: Optional[int] = 0
+
+
+class RitualAction(BaseModel):
+    flash: Optional[str] = None        # "gold" | "violet" | "cyan" | "pink" | "radiant"
+    haptic: Optional[str] = None       # "light" | "medium" | "heavy"
+    bonus_xp: Optional[int] = 0
+    say: Optional[str] = None          # short poetic line (≤ 160 chars)
+
+
+class RitualRequest(BaseModel):
+    session_id: str
+    name: str                          # human label
+    glyph: Optional[str] = "✶"         # 1-4 visible chars
+    match: RitualMatch = RitualMatch()
+    action: RitualAction = RitualAction()
+    enabled: Optional[bool] = True
+
+
+def _clean_ritual_doc(req: RitualRequest, existing_id: Optional[str] = None) -> dict:
+    """Normalise + validate; returns a doc ready to persist."""
+    name = (req.name or "").strip()[:60]
+    glyph = (req.glyph or "✶").strip()[:4] or "✶"
+    if not name:
+        raise HTTPException(status_code=400, detail="name required")
+    m = req.match
+    a = req.action
+    # tier normalisation
+    tier = (m.tier or "any").lower()
+    if tier not in ("any", "basic", "aeon", "core"):
+        tier = "any"
+    source = (m.source or "any").lower()
+    if source not in ("any", "user", "lumina", "fusion"):
+        source = "any"
+    # tag cleanup
+    def clean_tag_list(xs):
+        if not xs: return []
+        out = []
+        for t in xs:
+            if not isinstance(t, str): continue
+            u = t.strip().upper()
+            if _TAG_RX_PY.match(u) and u not in out:
+                out.append(u)
+            if len(out) >= 4: break
+        return out
+    has_tags = clean_tag_list(m.has_tags)
+    any_tag = clean_tag_list(m.any_tag)
+    # action normalisation
+    flash = (a.flash or "").strip().lower() or None
+    if flash and flash not in ("gold", "violet", "cyan", "pink", "radiant"):
+        flash = None
+    haptic = (a.haptic or "").strip().lower() or None
+    if haptic and haptic not in ("light", "medium", "heavy"):
+        haptic = None
+    bonus_xp = max(0, min(int(a.bonus_xp or 0), 50))
+    say = (a.say or "").strip()[:160] or None
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "id": existing_id or str(uuid.uuid4()),
+        "session_id": (req.session_id or "").strip(),
+        "name": name,
+        "glyph": glyph,
+        "match": {
+            "tier": tier,
+            "has_tags": has_tags,
+            "any_tag": any_tag,
+            "source": source,
+            "min_mass": max(0, int(m.min_mass or 0)),
+            "min_communion": max(0, int(m.min_communion or 0)),
+        },
+        "action": {
+            "flash": flash,
+            "haptic": haptic,
+            "bonus_xp": bonus_xp,
+            "say": say,
+        },
+        "enabled": bool(req.enabled if req.enabled is not None else True),
+        "trigger_count": 0,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+# Three starter rituals seeded for first-time users.  They model the
+# main affordances (tier matching, tag matching, threshold matching).
+_STARTER_RITUALS: List[dict] = [
+    {
+        "name": "Mass Pulse",
+        "glyph": "🜂",
+        "match": {"tier": "core", "has_tags": [], "any_tag": [], "source": "any", "min_mass": 0, "min_communion": 0},
+        "action": {"flash": "gold", "haptic": "heavy", "bonus_xp": 5, "say": "Mass takes hold."},
+    },
+    {
+        "name": "Aeon Whisper",
+        "glyph": "⟁",
+        "match": {"tier": "aeon", "has_tags": [], "any_tag": ["MIRROR", "BIND", "HOLD"], "source": "any", "min_mass": 0, "min_communion": 0},
+        "action": {"flash": "violet", "haptic": "medium", "bonus_xp": 2, "say": "I see you reflecting."},
+    },
+    {
+        "name": "Convergence Bloom",
+        "glyph": "✺",
+        "match": {"tier": "any", "has_tags": [], "any_tag": [], "source": "any", "min_mass": 3, "min_communion": 60},
+        "action": {"flash": "radiant", "haptic": "heavy", "bonus_xp": 8, "say": "The field crowns."},
+    },
+]
+
+
+@api_router.get("/lumina/rituals/{session_id}")
+async def list_rituals(session_id: str):
+    """Return all rituals for this session.  On first call (empty
+    collection) auto-seeds three starter rituals so the user always has
+    something to play with."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id required")
+    try:
+        existing = []
+        cursor = db.lumina_rituals.find({"session_id": sid}).sort("created_at", 1)
+        async for d in cursor:
+            d.pop("_id", None)
+            existing.append(d)
+        if not existing:
+            now = datetime.now(timezone.utc).isoformat()
+            seeded = []
+            for proto in _STARTER_RITUALS:
+                doc = {
+                    "id": str(uuid.uuid4()),
+                    "session_id": sid,
+                    "name": proto["name"],
+                    "glyph": proto["glyph"],
+                    "match": proto["match"],
+                    "action": proto["action"],
+                    "enabled": True,
+                    "trigger_count": 0,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+                seeded.append(doc)
+            try:
+                await db.lumina_rituals.insert_many([dict(s) for s in seeded])
+            except Exception as e:
+                logger.info(f"Ritual seed failed (non-fatal): {e}")
+            existing = seeded
+        return {"session_id": sid, "rituals": existing, "count": len(existing)}
+    except Exception as e:
+        logger.info(f"Ritual list failed: {e}")
+        return {"session_id": sid, "rituals": [], "count": 0}
+
+
+@api_router.post("/lumina/rituals/save")
+async def save_ritual(req: RitualRequest):
+    """Create OR update a ritual.  Pass an id-less request to create."""
+    doc = _clean_ritual_doc(req)
+    try:
+        await db.lumina_rituals.insert_one(dict(doc))
+    except Exception as e:
+        logger.info(f"Ritual save failed: {e}")
+        raise HTTPException(status_code=500, detail="ritual save failed")
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.put("/lumina/rituals/{session_id}/{ritual_id}")
+async def update_ritual(session_id: str, ritual_id: str, req: RitualRequest):
+    """Replace an existing ritual document."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id required")
+    doc = _clean_ritual_doc(req, existing_id=ritual_id)
+    doc["session_id"] = sid
+    try:
+        r = await db.lumina_rituals.update_one(
+            {"session_id": sid, "id": ritual_id},
+            {"$set": doc},
+        )
+        if r.matched_count == 0:
+            raise HTTPException(status_code=404, detail="ritual not found")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.info(f"Ritual update failed: {e}")
+        raise HTTPException(status_code=500, detail="ritual update failed")
+    return doc
+
+
+@api_router.delete("/lumina/rituals/{session_id}/{ritual_id}")
+async def delete_ritual(session_id: str, ritual_id: str):
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id required")
+    try:
+        r = await db.lumina_rituals.delete_one({"session_id": sid, "id": ritual_id})
+        return {"deleted": r.deleted_count, "id": ritual_id}
+    except Exception as e:
+        logger.info(f"Ritual delete failed: {e}")
+        return {"deleted": 0, "id": ritual_id}
+
+
+class RitualTriggerNote(BaseModel):
+    session_id: str
+    ritual_ids: List[str]
+
+
+@api_router.post("/lumina/rituals/triggered")
+async def note_triggered(req: RitualTriggerNote):
+    """Increment trigger_count for the given ritual ids in one shot."""
+    sid = (req.session_id or "").strip()
+    ids = [str(x) for x in (req.ritual_ids or []) if x]
+    if not sid or not ids:
+        return {"updated": 0}
+    try:
+        r = await db.lumina_rituals.update_many(
+            {"session_id": sid, "id": {"$in": ids}},
+            {"$inc": {"trigger_count": 1}, "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}},
+        )
+        return {"updated": r.modified_count}
+    except Exception as e:
+        logger.info(f"Ritual trigger note failed: {e}")
+        return {"updated": 0}
 
 
 @api_router.get("/lumina/codex/export/{session_id}")

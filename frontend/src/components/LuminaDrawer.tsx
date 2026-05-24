@@ -79,6 +79,7 @@ export const DEFAULT_SECTIONS: DrawerSection[] = [
       { label: "Fusion",   glyph: "𓂀", path: "/fusion", color: GOLD },
       { label: "Codex",    glyph: "✦", path: "/codex" },
       { label: "Lexicon",  glyph: "Ω", path: "/lexicon", color: VIOLET },
+      { label: "Rituals",  glyph: "🜂", path: "/rituals", color: GOLD },
       { label: "Infinity", glyph: "∞", path: "/infinity", color: GOLD },
       { label: "Darkness", glyph: "●", path: "/darkness" },
       { label: "Communion", glyph: "⚯", path: "/communion" },

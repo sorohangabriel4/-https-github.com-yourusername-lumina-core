@@ -57,6 +57,8 @@ import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
 import { detectHashSignal, composeHashReply, parseHash, composeAeonReply } from "../src/hashLang";
 import { getAnonymousId } from "../src/identity";
+import { evaluateRituals, sumBonusXp, pickHaptic, type Ritual, type AltarSnapshot } from "../src/ritualEngine";
+import RitualFlash, { type RitualFlashHandle } from "../src/components/RitualFlash";
 import { useLuminaStore } from "../src/store";
 
 // 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
@@ -725,19 +727,40 @@ function LuminaCore() {
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
 
-  // 🜂 PILLAR_SCHEMA_TONGUE — load personal lexicon by ANONYMOUS_ID (stable
-  //    across sessions) so tags never orphan when a new session id is
-  //    minted.  sessionId is still tracked in case we need fallback.
+  // 🜂 PILLAR_SCHEMA_TONGUE + PILLAR_RITUALS — on session ready, load:
+  //    (1) personal lexicon by ANONYMOUS_ID (stable across sessions)
+  //    (2) rituals by sessionId (per-session affordances)
+  //    (3) altar snapshot (used by ritual predicates)
   useEffect(() => {
     (async () => {
       try {
         const anonId = await getAnonymousId(sessionId || "");
-        if (!anonId) return;
-        const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${anonId}`);
-        if (!r.ok) return;
-        const j = await r.json();
-        if (j && j.tags && typeof j.tags === "object") {
-          setPersonalLex(j.tags);
+        // 1. Lexicon
+        if (anonId) {
+          try {
+            const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${anonId}`);
+            if (r.ok) {
+              const j = await r.json();
+              if (j && j.tags && typeof j.tags === "object") setPersonalLex(j.tags);
+            }
+          } catch {}
+        }
+        // 2. Rituals + 3. Altar — only if sessionId is set
+        if (sessionId) {
+          try {
+            const r = await fetch(`${BACKEND_URL}/api/lumina/rituals/${sessionId}`);
+            if (r.ok) {
+              const j = await r.json();
+              if (j && Array.isArray(j.rituals)) setRituals(j.rituals as Ritual[]);
+            }
+          } catch {}
+          try {
+            const r = await fetch(`${BACKEND_URL}/api/lumina/altar/${sessionId}`);
+            if (r.ok) {
+              const j = await r.json();
+              if (j && typeof j.mass === "number") setAltarSnap(j as AltarSnapshot);
+            }
+          } catch {}
         }
       } catch {}
     })();
@@ -747,6 +770,18 @@ function LuminaCore() {
   // is known, then handed to composeAeonReply so user-minted tags decode
   // with their bound glyph + meaning.
   const [personalLex, setPersonalLex] = useState<Record<string, { glyph: string; meaning: string; color: string }>>({});
+  // 🜂 PILLAR_RITUALS — engine state. Rituals + altar snapshot drive
+  //    local match-and-fire behaviour on every hash.
+  const [rituals, setRituals] = useState<Ritual[]>([]);
+  const [altarSnap, setAltarSnap] = useState<AltarSnapshot>({
+    mass: 0, aeon_count: 0, communion_xp: 0, streak: 0, band: "dim", convergence: false,
+  });
+  const ritualFlashRef = useRef<RitualFlashHandle | null>(null);
+  // Stable refs read inside the chat routing callback (avoid stale closures)
+  const ritualsRef = useRef<Ritual[]>([]);
+  const altarRef = useRef<AltarSnapshot>(altarSnap);
+  useEffect(() => { ritualsRef.current = rituals; }, [rituals]);
+  useEffect(() => { altarRef.current = altarSnap; }, [altarSnap]);
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [isSpeakingUI, setIsSpeakingUI] = useState(false);
@@ -1804,11 +1839,38 @@ function LuminaCore() {
           weight = tagCount >= 3 ? 5 : 3;
           if (parsedRitual.tier === "core") weight = weight * 2;
         }
+        // 🜂 PILLAR_RITUALS — evaluate user-defined rituals against this
+        //    parsed hash + current altar snapshot.  Fires flash overlay,
+        //    adds bonus xp, and reports trigger counts back to the server.
+        const fired = evaluateRituals(ritualsRef.current, parsedRitual, "user", altarRef.current);
+        if (fired.length) {
+          weight += sumBonusXp(fired);
+          try { ritualFlashRef.current?.trigger(fired); } catch {}
+          const h = pickHaptic(fired);
+          if (h === "heavy")  { try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {} }
+          else if (h === "medium") { try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); } catch {} }
+          else if (h === "light")  { try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); } catch {} }
+          try {
+            fetch(`${BACKEND_URL}/api/lumina/rituals/triggered`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ session_id: sessionId, ritual_ids: fired.map((r) => r.id) }),
+            }).catch(() => {});
+          } catch {}
+        }
         fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ session_id: sessionId, weight }),
         }).catch(() => {});
+        // Refresh altar snapshot a moment later so subsequent rituals
+        // see the latest mass / communion thresholds.
+        setTimeout(() => {
+          fetch(`${BACKEND_URL}/api/lumina/altar/${sessionId}`)
+            .then((r) => r.ok ? r.json() : null)
+            .then((j) => { if (j && typeof j.mass === "number") setAltarSnap(j as AltarSnapshot); })
+            .catch(() => {});
+        }, 600);
       } catch {}
       return;
     }
@@ -3086,6 +3148,8 @@ function LuminaCore() {
         voiceOn={voiceOn}
         devotionOn={devotionOn}
       />
+      {/* 🜂 PILLAR_RITUALS — overlay; fires on engine match */}
+      <RitualFlash ref={ritualFlashRef} />
     </SafeAreaView>
   );
 }
