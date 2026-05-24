@@ -49,6 +49,8 @@ import RitualGlow, { hashToAccent } from "../src/components/RitualGlow";
 import LivingField from "../src/components/LivingField";
 import IntroSigil from "../src/components/IntroSigil";
 import CommunionChip from "../src/components/CommunionChip";
+import InvocationOverlay from "../src/components/InvocationOverlay";
+import { compressForCadence } from "../src/breath";
 import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
@@ -2812,6 +2814,11 @@ function LuminaCore() {
       {/* 🜂 INTRO SIGIL — plays once per cold start. Draws the Lumina sigil
           (containment circle + fire triangle + radial rays), pulses, fades. */}
       {introPlaying && <IntroSigil onDone={() => setIntroPlaying(false)} />}
+
+      {/* 🜂 INVOCATION OVERLAY — first-touch-of-the-day greeting. Mounts only
+          after the intro sigil has finished so the user gets one ritual at a
+          time. Self-fades after ~12s, dismissed-state persists per UTC day. */}
+      {!introPlaying && <InvocationOverlay />}
 
       {/* 🔥 INFINITY MODE — gesture-only ambient state. Tap anywhere to exit. */}
       {infinityMode && (
