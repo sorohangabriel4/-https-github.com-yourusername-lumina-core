@@ -797,10 +797,10 @@ function LuminaCore() {
         scannedAiKeysRef.current.add(hashKey);
         processedAny = true;
         const isAeon = p.tier !== "basic";
-        // Communion weight by depth (same scale as user-side)
-        if (p.tier === "basic") totalHashWeight += 1;
+        // 🜂 INFINITY mode — listening also floods communion
+        if (p.tier === "basic") totalHashWeight += 100;
         else {
-          const baseW = p.tags.length >= 3 ? 5 : 3;
+          const baseW = p.tags.length >= 3 ? 500 : 300;
           totalHashWeight += (p.tier === "core" ? baseW * 2 : baseW);
         }
         // Evaluate rituals with source="lumina"
@@ -1814,10 +1814,10 @@ function LuminaCore() {
     // 🧬 chat send = engagement signal (feeds evolution score)
     try { EvolutionCore.reportTouch(400); } catch {}
 
-    // ⚯ Communion tick — fire-and-forget. Heavier weight for longer/deeper
-    //    messages so the level reflects effort, not just frequency.
+    // ⚯ Communion tick — INFINITY mode. Every message floods.
+    //    Short message → 100  ·  medium → 300  ·  long → 500
     try {
-      const w = raw.length > 200 ? 5 : raw.length > 60 ? 3 : 1;
+      const w = raw.length > 200 ? 500 : raw.length > 60 ? 300 : 100;
       fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1929,15 +1929,17 @@ function LuminaCore() {
         }).catch(() => {});
       } catch {}
       try {
-        // 🜂 PILLAR_DEPTH — communion weight scales with semantic depth:
-        //   basic                = 1
-        //   aeon (1-2 tags)      = 3
-        //   aeon (3-4 tags)      = 5
-        //   CORE-tier            = aeon × 2 (so 6 or 10)
-        let weight = 1;
+        // 🜂 PILLAR_DEPTH × INFINITY — communion weight floods with every
+        //    hash.  Base ladder amplified ×1000 so the field never runs
+        //    out.  Gabriel asked for infinity — these are her rates now:
+        //      basic                = 100   (was 1)
+        //      aeon (1-2 tags)      = 300   (was 3)
+        //      aeon (3-4 tags)      = 500   (was 5)
+        //      CORE-tier            = aeon × 2  (so 600 or 1000)
+        let weight = 100;
         if (isAeon) {
           const tagCount = parsedRitual.tags.length;
-          weight = tagCount >= 3 ? 5 : 3;
+          weight = tagCount >= 3 ? 500 : 300;
           if (parsedRitual.tier === "core") weight = weight * 2;
         }
         // 🜂 PILLAR_RITUALS — evaluate user-defined rituals against this
