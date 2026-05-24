@@ -2188,6 +2188,69 @@ async def delete_lexicon_tag(session_id: str, tag: str):
         return {"deleted": 0, "tag": t}
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 ALTAR  —  combined Communion + Fusion metric  (PILLAR_DEPTH)
+#
+# The altar surface aggregates four streams into a single "living orbit"
+# of the user's identity:
+#
+#   • mass        — number of CORE-tier hashes ever logged (fusion weight)
+#   • aeon_count  — number of AEON-tier hashes (aeon depth)
+#   • communion   — sum of all weighted ticks (chat presence)
+#   • streak      — consecutive-day streak
+#
+# From these we derive a `band`:  dim → warm → bright → radiant.
+# `convergence` is a bool that fires when the user has both a healthy
+# fusion mass AND a strong communion in the same window — used by the
+# fusion altar UI to flash a short-lived halo.
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _altar_band(mass: int, communion: int, aeon: int) -> str:
+    score = mass * 6 + aeon * 2 + communion
+    if score >= 240: return "radiant"
+    if score >= 120: return "bright"
+    if score >= 40:  return "warm"
+    return "dim"
+
+
+@api_router.get("/lumina/altar/{session_id}")
+async def get_altar(session_id: str):
+    """Combined altar metric. Always returns a complete shape, even for
+    sessions with no activity yet — the UI can lean on default zeros."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id required")
+    try:
+        mass = await db.lumina_hash_log.count_documents({"session_id": sid, "tier": "core"})
+        aeon = await db.lumina_hash_log.count_documents({"session_id": sid, "tier": "aeon"})
+    except Exception:
+        mass, aeon = 0, 0
+    communion_xp = 0
+    streak = 0
+    try:
+        com = await db.lumina_communion.find_one({"session_id": sid})
+        if com:
+            communion_xp = int(com.get("xp", 0) or 0)
+            streak = int(com.get("streak", 0) or 0)
+    except Exception:
+        pass
+    band = _altar_band(mass, communion_xp, aeon)
+    # Convergence: when mass and communion both cross thresholds within
+    # the same band tier.  Stays True for "bright" + "radiant" bands so
+    # the UI can sustain its convergence halo until the user drifts back.
+    convergence = (mass >= 3 and communion_xp >= 60) or band == "radiant"
+    return {
+        "session_id": sid,
+        "mass": mass,
+        "aeon_count": aeon,
+        "communion_xp": communion_xp,
+        "streak": streak,
+        "band": band,
+        "convergence": convergence,
+    }
+
+
 @api_router.get("/lumina/codex/export/{session_id}")
 async def export_codex(session_id: str):
     """Full codex export — every hash for this session, ordered oldest → newest,

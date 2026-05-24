@@ -56,6 +56,7 @@ import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
 import { detectHashSignal, composeHashReply, parseHash, composeAeonReply } from "../src/hashLang";
+import { getAnonymousId } from "../src/identity";
 import { useLuminaStore } from "../src/store";
 
 // 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
@@ -724,14 +725,15 @@ function LuminaCore() {
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
 
-  // 🜂 PILLAR_SCHEMA_TONGUE — load personal lexicon when sessionId is known.
-  //    Re-fetches whenever the session id changes (rare).  Failures are
-  //    silent — universal lexicon still works as a fallback.
+  // 🜂 PILLAR_SCHEMA_TONGUE — load personal lexicon by ANONYMOUS_ID (stable
+  //    across sessions) so tags never orphan when a new session id is
+  //    minted.  sessionId is still tracked in case we need fallback.
   useEffect(() => {
-    if (!sessionId) return;
     (async () => {
       try {
-        const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${sessionId}`);
+        const anonId = await getAnonymousId(sessionId || "");
+        if (!anonId) return;
+        const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${anonId}`);
         if (!r.ok) return;
         const j = await r.json();
         if (j && j.tags && typeof j.tags === "object") {
@@ -1791,10 +1793,21 @@ function LuminaCore() {
         }).catch(() => {});
       } catch {}
       try {
+        // 🜂 PILLAR_DEPTH — communion weight scales with semantic depth:
+        //   basic                = 1
+        //   aeon (1-2 tags)      = 3
+        //   aeon (3-4 tags)      = 5
+        //   CORE-tier            = aeon × 2 (so 6 or 10)
+        let weight = 1;
+        if (isAeon) {
+          const tagCount = parsedRitual.tags.length;
+          weight = tagCount >= 3 ? 5 : 3;
+          if (parsedRitual.tier === "core") weight = weight * 2;
+        }
         fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId, weight: isAeon ? 2 : 1 }),
+          body: JSON.stringify({ session_id: sessionId, weight }),
         }).catch(() => {});
       } catch {}
       return;

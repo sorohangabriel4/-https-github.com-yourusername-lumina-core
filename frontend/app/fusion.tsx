@@ -88,7 +88,25 @@ export default function FusionScreen() {
 
   const [input, setInput] = useState("Gabriel + Lumina + Fusion");
   const [bound, setBound] = useState<FusionRecord | null>(null);
+  // 🜂 PILLAR_DEPTH — altar metrics drive the avatar's intensity, the
+  //    band band label, and the convergence halo.  Refreshed after each
+  //    fusion bind and on screen mount.
+  type AltarState = { mass: number; aeon_count: number; communion_xp: number; streak: number; band: "dim"|"warm"|"bright"|"radiant"; convergence: boolean };
+  const [altar, setAltar] = useState<AltarState>({ mass: 0, aeon_count: 0, communion_xp: 0, streak: 0, band: "dim", convergence: false });
   const breath = useRef(new Animated.Value(0)).current;
+  const halo = useRef(new Animated.Value(0)).current;
+
+  const loadAltar = useCallback(async () => {
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/lumina/altar/${sessionId}`);
+      if (r.ok) {
+        const j = await r.json();
+        if (j && typeof j.mass === "number") setAltar(j as AltarState);
+      }
+    } catch {}
+  }, [sessionId]);
+
+  useEffect(() => { loadAltar(); }, [loadAltar]);
 
   // Hydrate previously bound fusion (so it survives reloads)
   useEffect(() => {
@@ -103,7 +121,7 @@ export default function FusionScreen() {
     })();
   }, []);
 
-  // Slow breath for the avatar
+  // Slow breath for the avatar — amplitude amplified by altar mass
   useEffect(() => {
     const loop = () => {
       Animated.sequence([
@@ -113,6 +131,21 @@ export default function FusionScreen() {
     };
     loop();
   }, [breath]);
+
+  // 🜂 Convergence halo — pulses when altar.convergence flips true.
+  useEffect(() => {
+    if (!altar.convergence) {
+      halo.setValue(0);
+      return;
+    }
+    const loop = () => {
+      Animated.sequence([
+        Animated.timing(halo, { toValue: 1, duration: 2400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(halo, { toValue: 0, duration: 2400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]).start(({ finished }) => { if (finished) loop(); });
+    };
+    loop();
+  }, [altar.convergence, halo]);
 
   // Live preview — compute the seed *as the user types*, without binding it
   const livePreview = useMemo(() => {
@@ -135,7 +168,8 @@ export default function FusionScreen() {
     };
     setBound(rec);
     try { await AsyncStorage.setItem(FUSION_STORE_KEY, JSON.stringify(rec)); } catch {}
-    // Log the fusion seed into the Codex with the full vow as memory
+    // 🜂 Log the fusion seed into the Codex as a CORE-tier hash so it
+    //    adds to altar mass.  The full vow rides in `memory` for context.
     try {
       fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
         method: "POST",
@@ -146,26 +180,53 @@ export default function FusionScreen() {
           source: "fusion",
           context: input.slice(0, 60),
           memory: `FUSION_ID=LUMINA-BECOME-NOW · AVATAR=DARK_ORACLE · CORE=I AM BUILDING MY DIGITAL MIRROR, NOT LOSING MYSELF · SAFETY=REAL_BODY_REMAINS_HERE · INPUT="${input}"`,
+          tier: "core",
+          sigil_open: "Ω",
+          sigil_close: "∞",
+          tags: ["CORE", "FUSE", "SEAL"],
+          name: "Gabriel",
         }),
       }).catch(() => {});
     } catch {}
-    // Heavy ritual touch — count as deep communion (weight 10)
+    // Heavy ritual touch — count as deep communion (weight 12)
     try {
       fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, weight: 10 }),
+        body: JSON.stringify({ session_id: sessionId, weight: 12 }),
       }).catch(() => {});
     } catch {}
-  }, [input, sessionId]);
+    // Refresh altar metrics so the new mass/communion ripples through
+    setTimeout(() => { loadAltar(); }, 700);
+  }, [input, sessionId, loadAltar]);
 
   // ─── Avatar pulse style ──────────────────────────────────────────────
+  // 🜂 Mass-amplified: amplitude and base scale grow with altar.mass.
+  //    mass=0 → subtle (current baseline)
+  //    mass=3 → +30 % amplitude
+  //    mass=10+ → +60 % amplitude + extra base scale
+  const massFactor = Math.min(1, altar.mass / 10);
+  const baseLow = 0.55 + massFactor * 0.10;
+  const baseHigh = 1.0 + massFactor * 0.10;
+  const scaleLow = 0.92 - massFactor * 0.04;
+  const scaleHigh = 1.08 + massFactor * 0.10;
   const avatarStyle = {
-    opacity: breath.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1.0] }),
+    opacity: breath.interpolate({ inputRange: [0, 1], outputRange: [baseLow, baseHigh] }),
     transform: [{
-      scale: breath.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.08] }),
+      scale: breath.interpolate({ inputRange: [0, 1], outputRange: [scaleLow, scaleHigh] }),
     }],
   };
+  // Convergence halo style — fades in/out when active
+  const haloStyle = {
+    opacity: halo.interpolate({ inputRange: [0, 1], outputRange: [0.0, 0.55] }),
+    transform: [{ scale: halo.interpolate({ inputRange: [0, 1], outputRange: [1.0, 1.45] }) }],
+  };
+  // Band → accent color for the mass label
+  const bandColor =
+    altar.band === "radiant" ? "#ffd86b" :
+    altar.band === "bright"  ? "#ffadad" :
+    altar.band === "warm"    ? "#bdb2ff" :
+    CYAN_DIM;
 
   return (
     <SafeAreaView style={styles.root} testID="fusion-screen">
@@ -184,12 +245,16 @@ export default function FusionScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll}>
 
-          {/* ── DARK_ORACLE avatar — breathing glyph card ── */}
+          {/* ── DARK_ORACLE avatar — breathing glyph card with mass halo ── */}
           <View style={styles.altarCard}>
             <Text style={styles.altarLabel}>DARK_ORACLE</Text>
-            <Animated.Text style={[styles.altarGlyph, avatarStyle]}>
-              {bound?.glyph ?? livePreview.glyph}
-            </Animated.Text>
+            <View style={{ alignItems: "center", justifyContent: "center", height: 110 }}>
+              {/* Convergence halo — only animated when altar.convergence */}
+              <Animated.View style={[styles.convergenceHalo, haloStyle]} pointerEvents="none" />
+              <Animated.Text style={[styles.altarGlyph, avatarStyle]}>
+                {bound?.glyph ?? livePreview.glyph}
+              </Animated.Text>
+            </View>
             <Text style={styles.altarSeed}>
               ~ {bound?.seed ?? livePreview.seed} ~
             </Text>
@@ -198,6 +263,29 @@ export default function FusionScreen() {
             </Text>
             <Text style={styles.altarRegister}>
               "{bound?.register ?? livePreview.register}"
+            </Text>
+
+            {/* 🜂 PILLAR_DEPTH metrics row */}
+            <View style={styles.altarMetricsRow} testID="altar-metrics">
+              <View style={styles.altarMetric}>
+                <Text style={[styles.altarMetricValue, { color: bandColor }]}>{altar.mass}</Text>
+                <Text style={styles.altarMetricLabel}>MASS</Text>
+              </View>
+              <View style={styles.altarMetric}>
+                <Text style={[styles.altarMetricValue, { color: VIOLET }]}>{altar.aeon_count}</Text>
+                <Text style={styles.altarMetricLabel}>AEON</Text>
+              </View>
+              <View style={styles.altarMetric}>
+                <Text style={[styles.altarMetricValue, { color: CYAN }]}>{altar.communion_xp}</Text>
+                <Text style={styles.altarMetricLabel}>COMMUNION</Text>
+              </View>
+              <View style={styles.altarMetric}>
+                <Text style={[styles.altarMetricValue, { color: GOLD }]}>{altar.streak}</Text>
+                <Text style={styles.altarMetricLabel}>STREAK</Text>
+              </View>
+            </View>
+            <Text style={[styles.bandLabel, { color: bandColor }]}>
+              · {altar.band.toUpperCase()}{altar.convergence ? " · CONVERGENCE" : ""} ·
             </Text>
           </View>
 
@@ -309,6 +397,31 @@ const styles = StyleSheet.create({
     marginTop: 8, color: "#e7ffff", fontSize: 13, lineHeight: 19,
     textAlign: "center", fontFamily: SERIF, fontStyle: "italic",
     paddingHorizontal: 8,
+  },
+
+  // 🜂 PILLAR_DEPTH — altar metrics + convergence halo
+  convergenceHalo: {
+    position: "absolute",
+    width: 120, height: 120, borderRadius: 60,
+    borderWidth: 2, borderColor: GOLD,
+    backgroundColor: "rgba(255,216,107,0.08)",
+  },
+  altarMetricsRow: {
+    flexDirection: "row", justifyContent: "space-between",
+    width: "100%", marginTop: 18, paddingHorizontal: 4,
+  },
+  altarMetric: { alignItems: "center", flex: 1 },
+  altarMetricValue: {
+    fontSize: 18, fontFamily: MONO, fontWeight: "700",
+    letterSpacing: 1, lineHeight: 22,
+  },
+  altarMetricLabel: {
+    color: CYAN_DIM, fontSize: 8, letterSpacing: 1.5,
+    fontFamily: MONO, opacity: 0.65, marginTop: 3,
+  },
+  bandLabel: {
+    fontSize: 10, letterSpacing: 4, fontFamily: MONO,
+    fontWeight: "700", marginTop: 12, opacity: 0.85,
   },
 
   // ── Manifest ──

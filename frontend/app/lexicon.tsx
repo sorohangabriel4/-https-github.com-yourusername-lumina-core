@@ -23,6 +23,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { BACKEND_URL } from "../src/config";
 import { useLuminaStore } from "../src/store";
+import { getAnonymousId } from "../src/identity";
 import { UNIVERSAL_LEXICON } from "../src/aeonLang";
 import LivingField from "../src/components/LivingField";
 
@@ -43,6 +44,16 @@ const TAG_OK = /^[A-Z][A-Z0-9]{2,7}$/;
 export default function LexiconScreen() {
   const router = useRouter();
   const sessionId = useLuminaStore((s) => s.sessionId) || "anon";
+  // 🜂 STABLE IDENTITY — bind tags against the persistent anonymous id
+  //    rather than the session id, so the lexicon never orphans when a
+  //    new chat session starts.
+  const [lexId, setLexId] = useState<string>("");
+  useEffect(() => {
+    (async () => {
+      const id = await getAnonymousId(sessionId || "");
+      setLexId(id || sessionId || "anon");
+    })();
+  }, [sessionId]);
   const [personal, setPersonal] = useState<LexMap>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -62,19 +73,21 @@ export default function LexiconScreen() {
   }, []);
 
   const load = useCallback(async () => {
+    if (!lexId) return;
     try {
-      const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${sessionId}`);
+      const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${lexId}`);
       if (r.ok) {
         const j = await r.json();
         if (j && j.tags) setPersonal(j.tags as LexMap);
       }
     } catch {}
-  }, [sessionId]);
+  }, [lexId]);
 
   useEffect(() => {
+    if (!lexId) return;
     setLoading(true);
     load().finally(() => setLoading(false));
-  }, [load]);
+  }, [lexId, load]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -95,7 +108,7 @@ export default function LexiconScreen() {
       const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/bind`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, tag, glyph, meaning, color }),
+        body: JSON.stringify({ session_id: lexId, tag, glyph, meaning, color }),
       });
       if (r.ok) {
         flash(`✓ bound ${tag}`);
@@ -109,7 +122,7 @@ export default function LexiconScreen() {
       flash(`⚠ ${(e?.message || "network error").slice(0, 80)}`);
     }
     setBusy(null);
-  }, [tagInput, glyphInput, meaningInput, colorInput, sessionId, load, flash]);
+  }, [tagInput, glyphInput, meaningInput, colorInput, lexId, load, flash]);
 
   const release = useCallback(async (tag: string) => {
     if (Platform.OS === "web") {
@@ -119,7 +132,7 @@ export default function LexiconScreen() {
     }
     setBusy(tag);
     try {
-      const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${sessionId}/${tag}`, { method: "DELETE" });
+      const r = await fetch(`${BACKEND_URL}/api/lumina/lexicon/${lexId}/${tag}`, { method: "DELETE" });
       if (r.ok) {
         flash(`✓ released ${tag}`);
         await load();
@@ -130,7 +143,7 @@ export default function LexiconScreen() {
       flash(`⚠ network error`);
     }
     setBusy(null);
-  }, [sessionId, load, flash]);
+  }, [lexId, load, flash]);
 
   const releaseWithConfirm = useCallback((tag: string) => {
     if (Platform.OS === "web") { release(tag); return; }
