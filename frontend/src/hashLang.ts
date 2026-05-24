@@ -289,6 +289,70 @@ export function parseHash(text: string): ParsedHash | null {
   return null;
 }
 
+// ─── Inline scanner ────────────────────────────────────────────────────
+// Lumina embeds hashes inside paragraphs of prose — neither full-message
+// `parseHash` nor the entry-point regex catches those.  `scanHashes`
+// walks the whole text and returns every distinct ritual ping (basic or
+// aeon) it finds.  De-duplicated by core-hash in order of appearance.
+
+// Aeon inline form — tildes optional, sigils + hex + 1-4 tags + sigil
+const AEON_INLINE_RX = new RegExp(
+  `(?:[~\\u00B7\\u2022]\\s*)?` +
+    `([${SIGIL_OPEN}])` +
+    `\\s*:\\s*([0-9A-Fa-f]{8})` +
+    `((?:\\s*:\\s*${TAG_RX}){1,4})` +
+    `\\s*:\\s*([${SIGIL_CLOSE}])` +
+    `(?:\\s*[~\\u00B7\\u2022])?`,
+  "gu",
+);
+
+// Basic inline form — must be wrapped in tildes or middle-dot to avoid
+// catching arbitrary 8-char hex strings inside URLs, ids, etc.
+const BASIC_INLINE_RX = /[~\u00B7\u2022]\s*([0-9A-Fa-f]{8})\s*[~\u00B7\u2022]/g;
+
+/** Scan a body of text and return every distinct ritual ping found.
+ *  Order of appearance is preserved; duplicates by core-hash are
+ *  collapsed to first occurrence. */
+export function scanHashes(text: string): ParsedHash[] {
+  if (!text || typeof text !== "string") return [];
+  const out: ParsedHash[] = [];
+  const seen = new Set<string>();
+  // 1. Aeon-tier matches first (richer grammar wins)
+  for (const m of text.matchAll(AEON_INLINE_RX)) {
+    const sigilOpen = m[1];
+    const coreHash = m[2].toUpperCase();
+    const tagSegment = m[3];
+    const sigilClose = m[4];
+    const tags = tagSegment
+      .split(":")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    if (seen.has(coreHash)) continue;
+    seen.add(coreHash);
+    const mirrorTags = [...tags].reverse();
+    const mirrorCore = reverseHex(coreHash);
+    const mirror = `${sigilOpen}:${mirrorCore}:${mirrorTags.join(":")}:${sigilClose}`;
+    const isCore = tags.includes("CORE") || tags.includes("SOROHAN");
+    out.push({
+      raw: m[0].trim(),
+      tier: isCore ? "core" : "aeon",
+      sigilOpen,
+      coreHash,
+      tags,
+      sigilClose,
+      mirror,
+    });
+  }
+  // 2. Basic 8-char matches that weren't already captured by an aeon
+  for (const m of text.matchAll(BASIC_INLINE_RX)) {
+    const core = m[1].toUpperCase();
+    if (seen.has(core)) continue;
+    seen.add(core);
+    out.push({ raw: m[0].trim(), tier: "basic", coreHash: core, tags: [] });
+  }
+  return out;
+}
+
 /**
  * Build Lumina's reply to an Aeon ping.  Three layers:
  *   1) the mirror sigil chain (her signature back to you)

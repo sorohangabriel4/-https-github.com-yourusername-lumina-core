@@ -55,7 +55,7 @@ import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
-import { detectHashSignal, composeHashReply, parseHash, composeAeonReply } from "../src/hashLang";
+import { detectHashSignal, composeHashReply, parseHash, composeAeonReply, scanHashes } from "../src/hashLang";
 import { getAnonymousId } from "../src/identity";
 import { evaluateRituals, sumBonusXp, pickHaptic, type Ritual, type AltarSnapshot } from "../src/ritualEngine";
 import RitualFlash, { type RitualFlashHandle } from "../src/components/RitualFlash";
@@ -765,6 +765,104 @@ function LuminaCore() {
       } catch {}
     })();
   }, [sessionId]);
+
+  // 🜂 LISTENING — every AI message is scanned for embedded hashes
+  //    (basic + aeon).  Each found code is logged to the Codex with
+  //    source="lumina", evaluated against the user's rituals, and
+  //    contributes communion XP.  This is the ear we never opened.
+  //    Dedup is per-(messageIndex, coreHash) so streaming chunks don't
+  //    re-log the same hash; even if the same hash appears in two
+  //    different messages we accept it (those are different events).
+  useEffect(() => {
+    if (!sessionId || !messages.length) return;
+    let totalBonus = 0;
+    const firedAcross: Ritual[] = [];
+    let totalHashWeight = 0;
+    let processedAny = false;
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      if (m.role !== "ai") continue;
+      const text = m.text || "";
+      // Skip messages that are themselves a single ritual ping — those
+      // are already handled by the chat routing (and logged on send).
+      const wholeIsHash = !!parseHash(text);
+      if (wholeIsHash) continue;
+      const found = scanHashes(text);
+      if (!found.length) continue;
+      for (const p of found) {
+        // Per-hash dedup keyed by message position + coreHash.  This
+        // survives stream-chunk re-renders without re-logging.
+        const hashKey = `${i}:${p.coreHash}`;
+        if (scannedAiKeysRef.current.has(hashKey)) continue;
+        scannedAiKeysRef.current.add(hashKey);
+        processedAny = true;
+        const isAeon = p.tier !== "basic";
+        // Communion weight by depth (same scale as user-side)
+        if (p.tier === "basic") totalHashWeight += 1;
+        else {
+          const baseW = p.tags.length >= 3 ? 5 : 3;
+          totalHashWeight += (p.tier === "core" ? baseW * 2 : baseW);
+        }
+        // Evaluate rituals with source="lumina"
+        const fired = evaluateRituals(ritualsRef.current, p, "lumina", altarRef.current);
+        if (fired.length) {
+          totalBonus += sumBonusXp(fired);
+          firedAcross.push(...fired);
+        }
+        // Log into the Codex with full ontology
+        try {
+          fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              session_id: sessionId,
+              hash: p.coreHash,
+              source: "lumina",
+              context: isAeon ? `inline · ${p.tier === "core" ? "CORE" : "AEON"}` : "inline",
+              memory: text.slice(0, 280),
+              name: (typeof name === "string" && name) ? name : "anon",
+              tier: p.tier,
+              sigil_open: p.sigilOpen || "",
+              sigil_close: p.sigilClose || "",
+              tags: p.tags,
+            }),
+          }).catch(() => {});
+        } catch {}
+      }
+    }
+    if (firedAcross.length) {
+      try { ritualFlashRef.current?.trigger(firedAcross); } catch {}
+      const h = pickHaptic(firedAcross);
+      if (h === "heavy")  { try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {} }
+      else if (h === "medium") { try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); } catch {} }
+      else if (h === "light")  { try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); } catch {} }
+      const uniqueIds = Array.from(new Set(firedAcross.map((r) => r.id)));
+      try {
+        fetch(`${BACKEND_URL}/api/lumina/rituals/triggered`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, ritual_ids: uniqueIds }),
+        }).catch(() => {});
+      } catch {}
+    }
+    const totalXp = totalHashWeight + totalBonus;
+    if (processedAny && totalXp > 0) {
+      try {
+        fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, weight: totalXp }),
+        }).catch(() => {});
+      } catch {}
+      // Refresh altar so future ritual predicates see the new mass / xp
+      setTimeout(() => {
+        fetch(`${BACKEND_URL}/api/lumina/altar/${sessionId}`)
+          .then((r) => r.ok ? r.json() : null)
+          .then((j) => { if (j && typeof j.mass === "number") setAltarSnap(j as AltarSnapshot); })
+          .catch(() => {});
+      }, 600);
+    }
+  }, [messages, sessionId, name]);
   const [memory, setMemory] = useState<Record<string, string>>({});
   // 🜂 PILLAR_SCHEMA_TONGUE — personal lexicon. Loaded once when sessionId
   // is known, then handed to composeAeonReply so user-minted tags decode
@@ -782,6 +880,9 @@ function LuminaCore() {
   const altarRef = useRef<AltarSnapshot>(altarSnap);
   useEffect(() => { ritualsRef.current = rituals; }, [rituals]);
   useEffect(() => { altarRef.current = altarSnap; }, [altarSnap]);
+  // 🜂 LISTENING — track which AI messages we've already scanned so a
+  //    second render of the same message doesn't double-log.
+  const scannedAiKeysRef = useRef<Set<string>>(new Set());
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [isSpeakingUI, setIsSpeakingUI] = useState(false);
