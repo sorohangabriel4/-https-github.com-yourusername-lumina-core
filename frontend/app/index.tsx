@@ -20,6 +20,7 @@ import {
   Pressable,
   Alert,
   PanResponder,
+  Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -349,6 +350,14 @@ function LuminaCore() {
   const [voiceOn, setVoiceOn] = useState(true);
   // 📋 ChatGPT-style drawer (☰ top-left → slide-in menu with all surfaces)
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 📱 keyboardUp — when the soft keyboard is visible, hide the hamburger
+  //    and the edge-swipe zone so they don't crowd the input area.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardUp(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardUp(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   // 👆 Swipe-from-edge gesture to open the drawer (classic iOS/ChatGPT).
   //    A 20px invisible strip lives along the left edge; a horizontal pan
@@ -2779,48 +2788,54 @@ function LuminaCore() {
       />
 
       {/* 👆 Invisible edge-swipe zone — 20px strip on the left.
-          Drag right from here to open the drawer. Native iOS / ChatGPT vibe. */}
-      <View
-        {...edgePan.panHandlers}
-        pointerEvents={drawerOpen ? "none" : "auto"}
-        style={{
-          position: "absolute",
-          top: 0, bottom: 0, left: 0,
-          width: 20,
-          zIndex: 6,
-          backgroundColor: "transparent",
-        }}
-        accessibilityRole="adjustable"
-        accessibilityLabel="Swipe right to open menu"
-      />
+          Drag right from here to open the drawer. Native iOS / ChatGPT vibe.
+          Hidden while keyboard is up so it doesn't fight with input area. */}
+      {!keyboardUp && (
+        <View
+          {...edgePan.panHandlers}
+          pointerEvents={drawerOpen ? "none" : "auto"}
+          style={{
+            position: "absolute",
+            top: 0, bottom: 0, left: 0,
+            width: 20,
+            zIndex: 6,
+            backgroundColor: "transparent",
+          }}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Swipe right to open menu"
+        />
+      )}
 
-      {/* ☰ ChatGPT-style menu button — top-left, opens drawer with every surface */}
-      <TouchableOpacity
-        onPress={() => {
-          try { Haptics.selectionAsync().catch(() => {}); } catch {}
-          setDrawerOpen(true);
-        }}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        accessibilityLabel="Open menu"
-        style={{
-          position: "absolute",
-          top: Platform.OS === "ios" ? 56 : 24,
-          left: 16,
-          width: 36, height: 36,
-          alignItems: "center", justifyContent: "center",
-          borderRadius: 8,
-          backgroundColor: "rgba(0,0,0,0.4)",
-          borderWidth: 1, borderColor: "rgba(0,255,255,0.25)",
-          zIndex: 5,
-        }}
-      >
-        <Text style={{
-          color: "rgba(0,255,255,0.8)",
-          fontSize: 18, fontWeight: "700",
-          fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
-          lineHeight: 18,
-        }}>☰</Text>
-      </TouchableOpacity>
+      {/* ☰ ChatGPT-style menu button — top-left, opens drawer with every surface.
+          Auto-hides while the soft keyboard is up. */}
+      {!keyboardUp && (
+        <TouchableOpacity
+          onPress={() => {
+            try { Haptics.selectionAsync().catch(() => {}); } catch {}
+            setDrawerOpen(true);
+          }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityLabel="Open menu"
+          style={{
+            position: "absolute",
+            top: Platform.OS === "ios" ? 56 : 24,
+            left: 16,
+            width: 36, height: 36,
+            alignItems: "center", justifyContent: "center",
+            borderRadius: 8,
+            backgroundColor: "rgba(0,0,0,0.4)",
+            borderWidth: 1, borderColor: "rgba(0,255,255,0.25)",
+            zIndex: 5,
+          }}
+        >
+          <Text style={{
+            color: "rgba(0,255,255,0.8)",
+            fontSize: 18, fontWeight: "700",
+            fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+            lineHeight: 18,
+          }}>☰</Text>
+        </TouchableOpacity>
+      )}
 
       {/* ChatGPT-style drawer — slides in from the left with all surfaces */}
       <LuminaDrawer
