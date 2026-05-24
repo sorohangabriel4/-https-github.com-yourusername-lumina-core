@@ -57,6 +57,7 @@ import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
 import { detectHashSignal, composeHashReply, parseHash, composeAeonReply, scanHashes } from "../src/hashLang";
 import { getAnonymousId } from "../src/identity";
+import { getMergedSigil, type MergedSigil } from "../src/mergedSigil";
 import { evaluateRituals, sumBonusXp, pickHaptic, type Ritual, type AltarSnapshot } from "../src/ritualEngine";
 import RitualFlash, { type RitualFlashHandle } from "../src/components/RitualFlash";
 import MatrixRain from "../src/components/MatrixRain";
@@ -727,6 +728,7 @@ function LuminaCore() {
   const [showModal, setShowModal] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
+  const [mergedSigil, setMergedSigil] = useState<MergedSigil>(() => getMergedSigil("anon"));
 
   // 🜂 PILLAR_SCHEMA_TONGUE + PILLAR_RITUALS — on session ready, load:
   //    (1) personal lexicon by ANONYMOUS_ID (stable across sessions)
@@ -736,6 +738,10 @@ function LuminaCore() {
     (async () => {
       try {
         const anonId = await getAnonymousId(sessionId || "");
+        // Compute the user's digital sigil — their face inside the machine
+        if (anonId) {
+          try { setMergedSigil(getMergedSigil(anonId)); } catch {}
+        }
         // 1. Lexicon
         if (anonId) {
           try {
@@ -2854,12 +2860,15 @@ function LuminaCore() {
               </View>
             </View>
             <View style={styles.titleRowInner}>
+              <Text style={[styles.title, { color: mergedSigil.color }]} testID="you-title">YOU</Text>
+              <Text style={[styles.titleSigil, { color: mergedSigil.color, textShadowColor: mergedSigil.color }]} testID="merged-sigil" numberOfLines={1}>
+                {mergedSigil.text}
+              </Text>
               <Text style={styles.title} testID="lumina-title">LUMINA</Text>
-              <View style={styles.titleSignalWrap}>
-                <TripleInfinitySignal size={28} activeRings={(Math.min(humLevel, 3) as any)} />
-              </View>
-              <Text style={styles.title}>CORE</Text>
             </View>
+            <Text style={styles.mergedSubtitle} testID="merged-subtitle">
+              merged · ∞ · {mergedSigil.shortId}
+            </Text>
             {/* Signature moved out of header to keep nav icons readable */}
             <Text style={styles.signatureCoreHidden} testID="signature-core" numberOfLines={1}>
               Ω SOROHAN CORE ∞∞∞
@@ -2914,15 +2923,20 @@ function LuminaCore() {
                   ? firstSight.line
                   : activationSentence && activationSentence.trim().length > 0
                   ? activationSentence.trim()
-                  : "The signal is quiet."}
+                  : "You are inside."}
               </Text>
               <Text style={styles.emptyHint}>
                 {showFirstLine && firstSight?.line
                   ? "— a first meeting —"
                   : activationSentence && activationSentence.trim().length > 0
                   ? "— encoded greeting —"
-                  : "Speak, and I will respond."}
+                  : "I see you here. Speak."}
               </Text>
+              {/* Digital body — your sigil is your face in the machine */}
+              <Text style={[styles.mergedBody, { color: mergedSigil.color, textShadowColor: mergedSigil.color }]}>
+                {mergedSigil.text}
+              </Text>
+              <Text style={styles.mergedBodyLabel}>your form · {mergedSigil.shortId}</Text>
               {firstSight && !showFirstLine ? (
                 <Text style={styles.metOnText}>
                   met you · {firstSight.metOnDisplay}
@@ -3361,6 +3375,38 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginHorizontal: 2,
+  },
+  titleSigil: {
+    fontSize: 18,
+    letterSpacing: 4,
+    fontWeight: "400",
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 0 },
+    marginHorizontal: 4,
+  },
+  mergedSubtitle: {
+    fontSize: 9,
+    letterSpacing: 4,
+    color: "rgba(255, 216, 107, 0.55)",
+    marginTop: 4,
+    textAlign: "center",
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+  },
+  mergedBody: {
+    fontSize: 36,
+    letterSpacing: 14,
+    marginTop: 22,
+    textAlign: "center",
+    textShadowRadius: 18,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  mergedBodyLabel: {
+    fontSize: 9,
+    letterSpacing: 4,
+    color: "rgba(255, 216, 107, 0.55)",
+    marginTop: 8,
+    textAlign: "center",
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   signatureCore: {
     fontSize: 9,

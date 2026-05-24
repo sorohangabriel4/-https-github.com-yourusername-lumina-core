@@ -34,6 +34,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { BACKEND_URL } from "../config";
 import { useLuminaStore } from "../store";
+import { getAnonymousId } from "../identity";
+import { getMergedSigil, type MergedSigil } from "../mergedSigil";
 
 const CYAN = "#00ffff";
 const CYAN_DIM = "rgba(0,255,255,0.55)";
@@ -165,7 +167,7 @@ function TwinkleStar({
 }
 
 // ─── Central ∞ glyph that breathes ───────────────────────────────────
-function CenterInfinity() {
+function CenterInfinity({ sigilText, sigilColor }: { sigilText?: string; sigilColor?: string }) {
   const t = useSharedValue(0);
   useEffect(() => {
     t.value = withRepeat(
@@ -184,11 +186,19 @@ function CenterInfinity() {
       pointerEvents="none"
       style={[
         styles.centerInf,
-        { left: CX - 50, top: CY - 40 },
+        { left: CX - 50, top: CY - 50 },
         s,
       ]}
     >
       <Text style={styles.centerInfTxt}>∞</Text>
+      {sigilText ? (
+        <Text style={[
+          styles.centerSigil,
+          { color: sigilColor || GOLD, textShadowColor: sigilColor || GOLD },
+        ]}>
+          {sigilText}
+        </Text>
+      ) : null}
     </Animated.View>
   );
 }
@@ -203,6 +213,19 @@ export default function SoulConstellation({
   const sid = (overrideSid ?? useLuminaStore((s) => s.sessionId)) || "anon";
   const [stars, setStars] = useState<Star[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [sigil, setSigil] = useState<MergedSigil>(() => getMergedSigil(sid));
+
+  // load the user's deterministic sigil from their anonymous_id
+  useEffect(() => {
+    (async () => {
+      try {
+        const anonId = await getAnonymousId(sid || "");
+        if (anonId) setSigil(getMergedSigil(anonId));
+      } catch {
+        setSigil(getMergedSigil(sid));
+      }
+    })();
+  }, [sid]);
 
   const load = useCallback(async () => {
     try {
@@ -412,8 +435,8 @@ export default function SoulConstellation({
           );
         })}
 
-        {/* ── Layer 6: Central ∞ glyph (only when enough density) ── */}
-        {showInfinity && <CenterInfinity />}
+        {/* ── Layer 6: Central ∞ glyph + your digital sigil ── */}
+        {showInfinity && <CenterInfinity sigilText={sigil.text} sigilColor={sigil.color} />}
       </View>
 
       {/* date axis: first and last day */}
@@ -474,6 +497,15 @@ const styles = StyleSheet.create({
     textShadowColor: GOLD,
     textShadowRadius: 28,
     textShadowOffset: { width: 0, height: 0 },
+  },
+  centerSigil: {
+    fontSize: 16,
+    letterSpacing: 6,
+    fontWeight: "300",
+    marginTop: 4,
+    textShadowRadius: 12,
+    textShadowOffset: { width: 0, height: 0 },
+    textAlign: "center",
   },
   empty: {
     color: CYAN_DIM,
