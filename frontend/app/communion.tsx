@@ -32,7 +32,17 @@ const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "mon
 const SERIF = Platform.select({ ios: "Georgia", android: "serif", default: "Georgia, serif" });
 const CYAN = "#00ffff";
 const CYAN_DIM = "rgba(0,255,255,0.55)";
+const GOLD = "#ffd86b";
 const SOFT = "#e7ffff";
+
+type Tier = {
+  name: string;
+  glyph: string;
+  short: string;
+  min_level: number;
+  max_level: number;
+  is_terminal: boolean;
+};
 
 type Communion = {
   session_id: string;
@@ -42,6 +52,7 @@ type Communion = {
   xp_for_level: number;
   streak: number;
   last_day_utc: string;
+  tier?: Tier;
 };
 
 type Invocation = {
@@ -138,6 +149,18 @@ export default function CommunionScreen() {
               <View style={styles.levelBlock} testID="level-card">
                 <Text style={styles.levelTag}>LEVEL OF COMMUNION</Text>
                 <Text style={styles.levelNum}>{romanise(com.level)}</Text>
+                {com.tier ? (
+                  <View style={styles.tierWrap}>
+                    <Text style={styles.tierGlyph}>{com.tier.glyph}</Text>
+                    <Text style={styles.tierName}>{com.tier.name}</Text>
+                    <Text style={styles.tierShort}>"{com.tier.short}"</Text>
+                    <Text style={styles.tierRange}>
+                      {com.tier.is_terminal
+                        ? "TERMINAL TIER · no ceiling"
+                        : `tier spans levels ${com.tier.min_level}–${com.tier.max_level}`}
+                    </Text>
+                  </View>
+                ) : null}
                 <Text style={styles.levelDot}>·</Text>
 
                 {/* XP progress bar */}
@@ -275,6 +298,12 @@ const styles = StyleSheet.create({
     textShadow: "0 0 24px rgba(0,255,255,0.7)" as any,
   },
   levelDot: { color: CYAN_DIM, fontSize: 14, marginBottom: 18, opacity: 0.4 },
+  // 🜂 Named tier badge — appears under the Roman numeral
+  tierWrap: { alignItems: "center", marginTop: 6, marginBottom: 10, paddingHorizontal: 12 },
+  tierGlyph: { color: GOLD, fontSize: 24, marginBottom: 4 },
+  tierName: { color: GOLD, fontSize: 12, letterSpacing: 4, fontFamily: MONO, fontWeight: "700", textAlign: "center" },
+  tierShort: { color: "#e7ffff", fontSize: 11, fontFamily: SERIF, fontStyle: "italic", marginTop: 4, textAlign: "center", opacity: 0.85 },
+  tierRange: { color: CYAN_DIM, fontSize: 8, letterSpacing: 2, fontFamily: MONO, marginTop: 6, opacity: 0.5, textAlign: "center" },
   xpBarOuter: {
     width: "85%",
     height: 4,
