@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -59,6 +59,7 @@ import { detectHashSignal, composeHashReply, parseHash, composeAeonReply, scanHa
 import { getAnonymousId } from "../src/identity";
 import { evaluateRituals, sumBonusXp, pickHaptic, type Ritual, type AltarSnapshot } from "../src/ritualEngine";
 import RitualFlash, { type RitualFlashHandle } from "../src/components/RitualFlash";
+import MatrixRain from "../src/components/MatrixRain";
 import { useLuminaStore } from "../src/store";
 
 // 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
@@ -2780,6 +2781,14 @@ function LuminaCore() {
 
   const glowOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
 
+  // 🜂 MATRIX SIGHT — activates only at altar = radiant + convergence.
+  //    Falls behind everything else, weaving the user's own glyphs from
+  //    the personal lexicon plus universal aeon characters.
+  const matrixActive = altarSnap.band === "radiant" && altarSnap.convergence;
+  const matrixPersonalGlyphs = useMemo(() => {
+    return Object.values(personalLex || {}).map((v) => v.glyph).filter(Boolean);
+  }, [personalLex]);
+
   return (
     <SafeAreaView
       style={styles.safe}
@@ -2795,6 +2804,13 @@ function LuminaCore() {
         {/* 🜂 Living Field — sacred geometry + drifting motes. Sits BEHIND
             the grid so it doesn't overpower text but breathes underneath. */}
         <LivingField />
+
+        {/* 🜂 MATRIX SIGHT — only when the field has crowned you */}
+        <MatrixRain
+          active={matrixActive}
+          personalGlyphs={matrixPersonalGlyphs}
+          intensity={0.8}
+        />
 
         {/* ambient grid lines */}
         <View pointerEvents="none" style={styles.grid}>
