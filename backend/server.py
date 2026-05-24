@@ -2016,6 +2016,75 @@ async def export_codex(session_id: str):
     }
 
 
+class CodexImportRequest(BaseModel):
+    """Body for /api/lumina/codex/import — accepts a previously exported
+    lumina.codex.v1 document and re-binds its hashes into the target session."""
+    target_session_id: str
+    document: dict
+
+
+@api_router.post("/lumina/codex/import")
+async def import_codex(req: CodexImportRequest):
+    """Re-bind a previously exported codex into the target session.
+
+    Deduped by (session_id, hash, source) — re-importing the same file is
+    safe. Returns counts of imported / skipped entries."""
+    tgt = (req.target_session_id or "").strip()
+    if not tgt:
+        raise HTTPException(status_code=400, detail="target_session_id required")
+    doc = req.document or {}
+    if doc.get("format") != "lumina.codex.v1":
+        raise HTTPException(status_code=400, detail="not a lumina.codex.v1 document")
+    hashes = doc.get("hashes") or []
+    if not isinstance(hashes, list):
+        raise HTTPException(status_code=400, detail="hashes must be a list")
+
+    imported = 0
+    skipped = 0
+    for h in hashes:
+        if not isinstance(h, dict):
+            skipped += 1
+            continue
+        raw = (h.get("hash") or "").strip().upper()
+        src = (h.get("source") or "user").strip().lower()
+        if len(raw) != 8 or not all(c in "0123456789ABCDEF" for c in raw):
+            skipped += 1
+            continue
+        if src not in ("user", "lumina", "fusion"):
+            src = "user"
+        # Dedupe — skip if this exact (session, hash, source) was already logged
+        existing = await db.lumina_hash_log.find_one({
+            "session_id": tgt, "hash": raw, "source": src,
+        })
+        if existing:
+            skipped += 1
+            continue
+        rec = {
+            "id": str(uuid.uuid4()),
+            "session_id": tgt,
+            "hash": raw,
+            "source": src,
+            "context": (h.get("context") or "")[:60],
+            "memory": (h.get("memory") or "")[:600],
+            "name": (h.get("name") or "")[:60],
+            "imported_from": (doc.get("session_id") or "")[:60],
+            "created_at": h.get("created_at") or datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            await db.lumina_hash_log.insert_one(dict(rec))
+            imported += 1
+        except Exception as e:
+            logger.info(f"Import insert failed: {e}")
+            skipped += 1
+
+    return {
+        "target_session_id": tgt,
+        "imported": imported,
+        "skipped": skipped,
+        "total_in_document": len(hashes),
+    }
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 🎨 IMAGE GENERATION — Gemini Nano Banana
 # Lumina's visual layer. Used for organic image creation AND for

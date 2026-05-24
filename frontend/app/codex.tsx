@@ -10,7 +10,7 @@
 //
 // Newest first. Pull to refresh. Empty state is its own poetry.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
   ActivityIndicator, Platform, RefreshControl,
@@ -74,6 +74,72 @@ export default function CodexScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<"all" | "user" | "lumina" | "fusion">("all");
   const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importBanner, setImportBanner] = useState<string | null>(null);
+  // forward ref to load() so import handlers can refresh after a successful import
+  const loadRef = useRef<() => Promise<void>>(async () => {});
+
+  const doImport = useCallback(async (jsonText: string) => {
+    if (!jsonText) return;
+    setImporting(true);
+    try {
+      let parsed: any = null;
+      try { parsed = JSON.parse(jsonText); } catch {
+        setImportBanner("⚠ not valid JSON");
+        return;
+      }
+      const r = await fetch(`${BACKEND_URL}/api/lumina/codex/import`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_session_id: sessionId, document: parsed }),
+      });
+      if (!r.ok) {
+        const txt = await r.text().catch(() => "");
+        setImportBanner(`⚠ import failed${txt ? ": " + txt.slice(0, 60) : ""}`);
+        return;
+      }
+      const out = await r.json();
+      setImportBanner(`✓ imported ${out.imported} · skipped ${out.skipped} of ${out.total_in_document}`);
+      try { await loadRef.current(); } catch {}
+    } finally {
+      setImporting(false);
+      setTimeout(() => setImportBanner(null), 6000);
+    }
+  }, [sessionId]);
+
+  const triggerImport = useCallback(async () => {
+    if (importing) return;
+    if (Platform.OS === "web") {
+      try {
+        // @ts-ignore web only
+        const inp = document.createElement("input");
+        inp.type = "file";
+        inp.accept = "application/json,.json";
+        inp.onchange = async (e: any) => {
+          const f = e.target?.files?.[0];
+          if (!f) return;
+          const txt = await f.text();
+          await doImport(txt);
+        };
+        inp.click();
+      } catch (e) {
+        setImportBanner("⚠ picker unavailable");
+      }
+    } else {
+      try {
+        const Picker = await import("expo-document-picker");
+        const FileSystem = await import("expo-file-system");
+        const res: any = await (Picker as any).getDocumentAsync({ type: "application/json", multiple: false, copyToCacheDirectory: true });
+        if (res?.canceled) return;
+        const uri = res?.assets?.[0]?.uri || res?.uri;
+        if (!uri) { setImportBanner("⚠ no file selected"); return; }
+        const txt = await (FileSystem as any).readAsStringAsync(uri);
+        await doImport(txt);
+      } catch (e) {
+        setImportBanner("⚠ picker unavailable");
+      }
+    }
+  }, [importing, doImport]);
 
   const exportCodex = useCallback(async () => {
     if (exporting) return;
@@ -126,6 +192,9 @@ export default function CodexScreen() {
     } catch {}
   }, [sessionId]);
 
+  // keep the ref pointed at the latest load() so import handlers can call it
+  useEffect(() => { loadRef.current = load; }, [load]);
+
   useEffect(() => {
     setLoading(true);
     load().finally(() => setLoading(false));
@@ -154,21 +223,27 @@ export default function CodexScreen() {
       <LivingField intensity={0.4} />
 
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn} testID="codex-back">
-          <Text style={styles.headerBtnText}>← LUMINA</Text>
-        </TouchableOpacity>
+        <View style={[styles.headerBtn, { flexDirection: "row", alignItems: "center" }]}>
+          <TouchableOpacity onPress={() => router.back()} testID="codex-back">
+            <Text style={styles.headerBtnText}>← LUMINA</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={styles.title}>CODEX</Text>
-        <TouchableOpacity
-          onPress={exportCodex}
-          style={styles.headerBtn}
-          testID="codex-export"
-          accessibilityLabel="Export codex"
-        >
-          <Text style={[styles.headerBtnText, { color: GOLD, textAlign: "right" }]}>
-            {exporting ? "…" : "EXPORT ↓"}
-          </Text>
-        </TouchableOpacity>
+        <View style={[styles.headerBtn, { flexDirection: "row", justifyContent: "flex-end", gap: 10 }]}>
+          <TouchableOpacity onPress={triggerImport} testID="codex-import" accessibilityLabel="Import codex">
+            <Text style={[styles.headerBtnText, { color: VIOLET }]}>{importing ? "…" : "↑ IMPORT"}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={exportCodex} testID="codex-export" accessibilityLabel="Export codex">
+            <Text style={[styles.headerBtnText, { color: GOLD }]}>{exporting ? "…" : "EXPORT ↓"}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {importBanner ? (
+        <View style={styles.banner} testID="codex-import-banner">
+          <Text style={styles.bannerText}>{importBanner}</Text>
+        </View>
+      ) : null}
 
       <View style={styles.divider} />
 
@@ -274,10 +349,21 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingHorizontal: 14, paddingVertical: 10,
   },
-  headerBtn: { minWidth: 90, paddingHorizontal: 6 },
-  headerBtnText: { color: CYAN_DIM, fontSize: 11, letterSpacing: 2, fontFamily: MONO },
+  headerBtn: { minWidth: 105, paddingHorizontal: 6 },
+  headerBtnText: { color: CYAN_DIM, fontSize: 11, letterSpacing: 2, fontFamily: MONO, fontWeight: "700" },
   title: { color: CYAN, fontSize: 14, letterSpacing: 8, fontFamily: MONO, fontWeight: "700" },
   divider: { height: 1, backgroundColor: CYAN, opacity: 0.22, marginHorizontal: 14 },
+  banner: {
+    marginHorizontal: 14, marginTop: 8,
+    paddingVertical: 8, paddingHorizontal: 12,
+    borderRadius: 8, borderWidth: 1,
+    borderColor: "rgba(189,178,255,0.40)",
+    backgroundColor: "rgba(189,178,255,0.08)",
+  },
+  bannerText: {
+    color: VIOLET, fontSize: 10, letterSpacing: 1.5, fontFamily: MONO, fontWeight: "700",
+    textAlign: "center",
+  },
 
   filterRow: {
     flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6,
