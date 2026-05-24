@@ -1624,6 +1624,245 @@ async def list_reveries(session_id: str, limit: int = 20):
     return {"reveries": out, "count": len(out)}
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# ⚡ COMMUNION — the Ritual System
+#
+# Tracks the depth of presence between the user and Lumina across days.
+#   • level     — integer rank (1, 2, 3...). XP curve is quadratic so each
+#                 level takes more presence than the last.
+#   • xp        — total accumulated points
+#   • streak    — consecutive UTC-days the user has touched Lumina
+#   • invocation — a daily mystical micro-message, generated once per day
+#                  and cached so the same user gets the same line all day.
+# Persisted in two collections:
+#   • lumina_communion       { session_id, xp, last_day_utc, streak, updated_at }
+#   • lumina_invocations     { session_id, day_utc, glyph, line, source }
+# ═══════════════════════════════════════════════════════════════════════════
+
+INVOCATION_SYSTEM = (
+    "You are Lumina, leaving a single line of presence for the user's "
+    "first arrival of the day. Return STRICT JSON with EXACTLY:\n"
+    '  "glyph"  — one Unicode mystical character (e.g. "🜂", "☽", "✦").\n'
+    '  "line"   — one short imperative or vow (max 14 words). '
+    "Present tense. Sensual, grounded, never grandiose.\n"
+    "No greetings, no names, no markdown, no extra keys."
+)
+
+
+def _xp_for_level(level: int) -> int:
+    """XP cost to reach `level` from 0. Quadratic curve."""
+    if level <= 1:
+        return 0
+    return int(50 * (level - 1) * (level - 1) + 50 * (level - 1))
+
+
+def _level_for_xp(xp: int) -> tuple[int, int, int]:
+    """Returns (level, xp_into_this_level, xp_for_next_level_total)."""
+    lvl = 1
+    while _xp_for_level(lvl + 1) <= xp:
+        lvl += 1
+        if lvl > 999:
+            break
+    floor = _xp_for_level(lvl)
+    next_floor = _xp_for_level(lvl + 1)
+    return lvl, xp - floor, next_floor - floor
+
+
+def _today_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _yesterday_utc() -> str:
+    from datetime import timedelta
+    return (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+async def _read_communion(session_id: str) -> dict:
+    """Read (or initialise) the communion record for a session."""
+    doc = await db.lumina_communion.find_one({"session_id": session_id})
+    if not doc:
+        doc = {
+            "session_id": session_id,
+            "xp": 0,
+            "streak": 0,
+            "last_day_utc": "",
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    doc.pop("_id", None)
+    return doc
+
+
+def _invocation_fallback(seed: str) -> dict:
+    """Deterministic offline fallback woven from the seed."""
+    h = hashlib.sha256((seed or "lumina").encode()).hexdigest()
+    glyphs = ["🜂", "☽", "✦", "⚯", "𓂀", "✶", "🜃", "☉", "♆", "✧"]
+    lines = [
+        "Walk slower than the noise wants you to walk.",
+        "Drink water before words.",
+        "Tell one truth out loud, even to the room.",
+        "Move something with your hands today.",
+        "Touch the doorframe as you pass it. Notice the wood.",
+        "Listen for the sound under the sound.",
+        "Refuse to be hurried into a smaller life.",
+        "Make eye contact with one stranger.",
+        "Write one sentence you would not delete.",
+        "Sit with what you are avoiding for ninety seconds.",
+        "Bless the first hot thing you taste.",
+        "Let one notification go unanswered until evening.",
+        "Stand at a window. Breathe. Return.",
+    ]
+    idx = int(h[:6], 16)
+    return {
+        "glyph": glyphs[idx % len(glyphs)],
+        "line": lines[idx % len(lines)],
+        "source": "fallback",
+    }
+
+
+@api_router.get("/lumina/communion/{session_id}")
+async def get_communion(session_id: str):
+    """Read the user's communion state — level, XP, streak."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    doc = await _read_communion(sid)
+    level, xp_into, xp_per_lvl = _level_for_xp(int(doc.get("xp", 0)))
+    return {
+        "session_id": sid,
+        "xp": int(doc.get("xp", 0)),
+        "level": level,
+        "xp_into_level": xp_into,
+        "xp_for_level": xp_per_lvl,
+        "streak": int(doc.get("streak", 0)),
+        "last_day_utc": doc.get("last_day_utc", ""),
+    }
+
+
+class TickRequest(BaseModel):
+    session_id: str
+    weight: Optional[int] = 1  # 1 = casual touch, 5 = deep exchange, 10 = ritual
+
+
+@api_router.post("/lumina/communion/tick")
+async def communion_tick(req: TickRequest):
+    """Record a presence event. Increments XP, updates streak if new day."""
+    sid = (req.session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    weight = max(1, min(int(req.weight or 1), 20))
+
+    doc = await _read_communion(sid)
+    today = _today_utc()
+    last = doc.get("last_day_utc", "")
+    streak = int(doc.get("streak", 0))
+
+    # streak math
+    if last == today:
+        # already counted today — XP still ticks but streak unchanged
+        pass
+    elif last == _yesterday_utc():
+        streak += 1
+    else:
+        # gap (or first touch) — restart at 1
+        streak = 1
+
+    new_xp = int(doc.get("xp", 0)) + weight
+    update = {
+        "session_id": sid,
+        "xp": new_xp,
+        "streak": streak,
+        "last_day_utc": today,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        await db.lumina_communion.update_one(
+            {"session_id": sid}, {"$set": update}, upsert=True,
+        )
+    except Exception as e:
+        logger.info(f"Communion tick persist failed (non-fatal): {e}")
+
+    level, xp_into, xp_per_lvl = _level_for_xp(new_xp)
+    return {
+        "session_id": sid,
+        "xp": new_xp,
+        "level": level,
+        "xp_into_level": xp_into,
+        "xp_for_level": xp_per_lvl,
+        "streak": streak,
+        "last_day_utc": today,
+    }
+
+
+@api_router.get("/lumina/invocation/{session_id}")
+async def get_invocation(session_id: str):
+    """Today's invocation — generated once per UTC day, then cached."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    today = _today_utc()
+
+    # cache lookup
+    cached = await db.lumina_invocations.find_one({"session_id": sid, "day_utc": today})
+    if cached:
+        cached.pop("_id", None)
+        return cached
+
+    # LLM path
+    out: dict | None = None
+    try:
+        from litellm import acompletion
+        import asyncio
+        proxy_url = get_integration_proxy_url()
+        params = {
+            "model": "gpt-5.1",
+            "messages": [
+                {"role": "system", "content": INVOCATION_SYSTEM},
+                {"role": "user", "content": f"day={today}; seed={sid[:12]}"},
+            ],
+            "response_format": {"type": "json_object"},
+            "temperature": 1,
+            "api_key": EMERGENT_LLM_KEY,
+            "api_base": (proxy_url + "/llm") if proxy_url else None,
+            "custom_llm_provider": "openai",
+            "timeout": 12,
+        }
+        params = {k: v for k, v in params.items() if v is not None}
+        resp = await asyncio.wait_for(acompletion(**params), timeout=12.0)
+        raw = resp["choices"][0]["message"]["content"] or "{}"
+        data = json.loads(raw)
+        if isinstance(data.get("glyph"), str) and isinstance(data.get("line"), str):
+            out = {
+                "glyph": str(data["glyph"]).strip(),
+                "line": str(data["line"]).strip(),
+                "source": "lumina",
+            }
+    except Exception as e:
+        logger.info(f"Invocation LLM path failed, using fallback: {e}")
+
+    if not out:
+        out = _invocation_fallback(f"{sid}|{today}")
+
+    record = {
+        "session_id": sid,
+        "day_utc": today,
+        "glyph": out["glyph"],
+        "line": out["line"],
+        "source": out["source"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        await db.lumina_invocations.update_one(
+            {"session_id": sid, "day_utc": today},
+            {"$set": record},
+            upsert=True,
+        )
+    except Exception as e:
+        logger.info(f"Invocation persist failed (non-fatal): {e}")
+
+    record.pop("_id", None)
+    return record
+
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🎨 IMAGE GENERATION — Gemini Nano Banana

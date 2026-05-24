@@ -1635,6 +1635,17 @@ function LuminaCore() {
     // 🧬 chat send = engagement signal (feeds evolution score)
     try { EvolutionCore.reportTouch(400); } catch {}
 
+    // ⚯ Communion tick — fire-and-forget. Heavier weight for longer/deeper
+    //    messages so the level reflects effort, not just frequency.
+    try {
+      const w = raw.length > 200 ? 5 : raw.length > 60 ? 3 : 1;
+      fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, weight: w }),
+      }).catch(() => {});
+    } catch {}
+
     // passive memory capture
     const mood = detectMood(raw);
     if (mood) updateMemory("mood", mood);

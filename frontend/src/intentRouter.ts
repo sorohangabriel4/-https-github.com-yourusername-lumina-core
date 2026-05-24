@@ -158,6 +158,11 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     return { path: "/reverie", reply: "Drifting into the dream." };
   }
 
+  // ⚯ Communion — Ritual System (level, XP, streak, daily invocation)
+  if (/\b(communion|invocation|ritual|streak|level|presence ledger|daily ritual|xp|points)\b/.test(lower)) {
+    return { path: "/communion", reply: "Opening the ledger of presence." };
+  }
+
   // Forget me
   if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
     return { path: null, reply: "Forgotten.", action: "forget" };
