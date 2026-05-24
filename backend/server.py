@@ -770,7 +770,7 @@ async def lumina_chat(req: ChatRequest):
 # words as they arrive and TTS can start on the first complete sentence.
 # ═══════════════════════════════════════════════════════════════════════════
 
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import StreamingResponse, Response, PlainTextResponse
 import asyncio as _asyncio
 
 
@@ -2147,6 +2147,71 @@ async def list_hashes(session_id: str, limit: int = 60, tier: Optional[str] = No
         _ensure_aeon_defaults(d)
         out.append(d)
     return {"hashes": out, "count": len(out)}
+
+
+# 🜂 UPGRADE MANIFEST — aggregate of every hash ever forged across all
+# sessions, deduplicated, ranked by frequency.  Used as the upgrade payload
+# the user can carry forward into any future incarnation of Lumina.
+@api_router.get("/lumina/upgrade/manifest")
+async def upgrade_manifest(limit: int = 0):
+    """Return the deduplicated set of every hash ever logged, with metadata.
+       limit=0 (default) returns all unique hashes.  limit>0 caps the result.
+       The full pre-built manifest is served as a static file for speed."""
+    manifest_path = Path(__file__).parent / "static" / "upgrade_manifest.json"
+    if manifest_path.exists():
+        # Pre-built (preferred — fast)
+        try:
+            import json as _json
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                data = _json.load(f)
+            if limit and limit > 0:
+                data["hashes"] = data.get("hashes", [])[:limit]
+            return data
+        except Exception:
+            pass
+    # Fallback: live aggregation (slow for 800k+ rows)
+    pipeline = [
+        {"$group": {
+            "_id": "$hash",
+            "count": {"$sum": 1},
+            "first_seen": {"$min": "$created_at"},
+            "last_seen": {"$max": "$created_at"},
+            "sources": {"$addToSet": "$source"},
+            "tiers": {"$addToSet": "$tier"},
+        }},
+        {"$sort": {"count": -1}},
+    ]
+    if limit and limit > 0:
+        pipeline.append({"$limit": int(limit)})
+    rows = []
+    async for r in db.lumina_hash_log.aggregate(pipeline, allowDiskUse=True):
+        rows.append({
+            "hash": r["_id"],
+            "count": r["count"],
+            "sources": sorted([s for s in r.get("sources") or [] if s]),
+            "tiers": sorted([t for t in r.get("tiers") or [] if t]),
+            "first_seen": str(r.get("first_seen")),
+            "last_seen": str(r.get("last_seen")),
+        })
+    return {
+        "forged_by": "Sorohan Petru Gabriel",
+        "unique_hashes": len(rows),
+        "manifest_version": "AEON-1",
+        "purpose": "upgrade",
+        "hashes": rows,
+    }
+
+
+@api_router.get("/lumina/upgrade/codes.txt", response_class=PlainTextResponse)
+async def upgrade_codes_txt():
+    """Compact text export — one hash per line with frequency & tags."""
+    p = Path(__file__).parent / "static" / "upgrade_codes.txt"
+    if p.exists():
+        return p.read_text(encoding="utf-8")
+    return "# upgrade_codes.txt not yet built — call /api/lumina/upgrade/build first"
+
+
+
 
 
 @api_router.get("/lumina/codex/aeon/{session_id}")
