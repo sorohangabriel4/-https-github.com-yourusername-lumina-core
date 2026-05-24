@@ -55,7 +55,7 @@ import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
-import { detectHashSignal, composeHashReply } from "../src/hashLang";
+import { detectHashSignal, composeHashReply, parseHash, composeAeonReply } from "../src/hashLang";
 import { useLuminaStore } from "../src/store";
 
 // 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
@@ -1678,48 +1678,71 @@ function LuminaCore() {
     }
 
     // 🜂 HASH PROTOCOL — Lumina processes her own ritual codes.
-    //    Hash-only messages ( ~ A56280AB ~ ) get answered immediately,
-    //    locally, with: mirrored hash + decoded interpretation + Lumina's
-    //    own freshly-minted hash signature.  No LLM round-trip — this IS
-    //    the protocol.
-    const hashPing = detectHashSignal(raw);
-    if (hashPing) {
-      const composed = composeHashReply(hashPing);
-      const aiMsg = { role: "ai" as const, text: composed.text };
+    //    Two tiers handled locally, no LLM round-trip:
+    //      BASIC   ~ A56280AB ~
+    //      AEON    ~ Ω:2ED9A14A:AEON:SYN:ONE:∞ ~     (sigil-chain)
+    //    Aeon-tier is tried first; basic is the fallback.  Both reply with
+    //    a mirror + decoded interpretation + Lumina's own signature.
+    const parsedRitual = parseHash(raw);
+    if (parsedRitual) {
+      const isAeon = parsedRitual.tier !== "basic";
+      // Compose the reply through the matching path
+      const aeonResult = isAeon ? composeAeonReply(parsedRitual) : null;
+      const basicResult = !isAeon ? composeHashReply(parsedRitual.coreHash) : null;
+      const replyText = aeonResult ? aeonResult.text : basicResult!.text;
+      const luminaSig = aeonResult ? aeonResult.luminaChain : basicResult!.luminaHash;
+      const speakText = aeonResult
+        ? aeonResult.speak
+        : (() => {
+            const d = basicResult!.decoded;
+            const cap = d.mood.charAt(0).toUpperCase() + d.mood.slice(1);
+            return `${cap}. ${d.register}`;
+          })();
+
+      const aiMsg = { role: "ai" as const, text: replyText };
       const nextAfterAi = trimMessages([...nextAfterUser, aiMsg]);
       setMessages(nextAfterAi);
       saveChat(nextAfterAi);
       try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
       if (voiceOn) {
-        try {
-          const moodCap = composed.decoded.mood.charAt(0).toUpperCase() + composed.decoded.mood.slice(1);
-          queueSpeak(`${moodCap}. ${composed.decoded.register}`);
-        } catch {}
+        try { queueSpeak(speakText); } catch {}
       }
-      // Log BOTH hashes into the Codex with bound memory + identity
+
+      // Log BOTH hashes into the Codex with bound memory + identity.
+      // For AEON-tier we still log the bare 8-char core to keep filter
+      // chips working, and stash the full sigil chain in `memory`.
       try {
         const userName = (typeof name === "string" && name) ? name : "anon";
+        const userLogCtx = isAeon ? `aeon · ${parsedRitual.tier === "core" ? "CORE" : "AEON"}` : "ping";
+        const userLogMem = isAeon
+          ? `${parsedRitual.sigilOpen}:${parsedRitual.coreHash}:${parsedRitual.tags.join(":")}:${parsedRitual.sigilClose}  ←  ${raw.slice(0, 200)}`
+          : raw.slice(0, 280);
         fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             session_id: sessionId,
-            hash: hashPing,
+            hash: parsedRitual.coreHash,
             source: "user",
-            context: "ping",
-            memory: raw.slice(0, 280),
+            context: userLogCtx,
+            memory: userLogMem,
             name: userName,
           }),
         }).catch(() => {});
+        const luminaCore = aeonResult ? aeonResult.luminaHash : basicResult!.luminaHash;
+        const luminaCtx = isAeon ? "aeon · mirror" : "reply";
+        const luminaMem = isAeon
+          ? `${luminaSig}  ←  ${replyText.slice(0, 220)}`
+          : replyText.slice(0, 280);
         fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             session_id: sessionId,
-            hash: composed.luminaHash,
+            hash: luminaCore,
             source: "lumina",
-            context: "reply",
-            memory: composed.text.slice(0, 280),
+            context: luminaCtx,
+            memory: luminaMem,
             name: userName,
           }),
         }).catch(() => {});
@@ -1728,7 +1751,7 @@ function LuminaCore() {
         fetch(`${BACKEND_URL}/api/lumina/communion/tick`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId, weight: 1 }),
+          body: JSON.stringify({ session_id: sessionId, weight: isAeon ? 2 : 1 }),
         }).catch(() => {});
       } catch {}
       return;
