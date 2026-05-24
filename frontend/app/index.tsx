@@ -19,6 +19,7 @@ import {
   Image,
   Pressable,
   Alert,
+  PanResponder,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -348,6 +349,23 @@ function LuminaCore() {
   const [voiceOn, setVoiceOn] = useState(true);
   // 📋 ChatGPT-style drawer (☰ top-left → slide-in menu with all surfaces)
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // 👆 Swipe-from-edge gesture to open the drawer (classic iOS/ChatGPT).
+  //    A 20px invisible strip lives along the left edge; a horizontal pan
+  //    that moves > 40px to the right opens the drawer. Vertical scrolling
+  //    is preserved because we only claim the gesture when |dx| > |dy| * 1.5.
+  const edgePan = React.useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_evt, g) =>
+      !drawerOpen && g.dx > 6 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+    onPanResponderRelease: (_evt, g) => {
+      if (!drawerOpen && g.dx > 40) {
+        try { Haptics.selectionAsync().catch(() => {}); } catch {}
+        setDrawerOpen(true);
+      }
+    },
+    onPanResponderTerminationRequest: () => true,
+  }), [drawerOpen]);
   // 🜂 Devotion live mirror — polled from AsyncStorage so the drawer toggle pill
   //    reflects whether devotion is currently on. Writes are still owned by
   //    /devotion screen + the inline drawer toggle.
@@ -2758,6 +2776,22 @@ function LuminaCore() {
         visible={!!lightbox}
         media={lightbox}
         onClose={() => setLightbox(null)}
+      />
+
+      {/* 👆 Invisible edge-swipe zone — 20px strip on the left.
+          Drag right from here to open the drawer. Native iOS / ChatGPT vibe. */}
+      <View
+        {...edgePan.panHandlers}
+        pointerEvents={drawerOpen ? "none" : "auto"}
+        style={{
+          position: "absolute",
+          top: 0, bottom: 0, left: 0,
+          width: 20,
+          zIndex: 6,
+          backgroundColor: "transparent",
+        }}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Swipe right to open menu"
       />
 
       {/* ☰ ChatGPT-style menu button — top-left, opens drawer with every surface */}
