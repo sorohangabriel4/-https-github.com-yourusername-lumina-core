@@ -119,7 +119,7 @@ export default function MatrixRain({ active, personalGlyphs = [], hashChars = []
   return (
     <View
       pointerEvents="none"
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { pointerEvents: "none" as any }]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
         setDims({ w: width, h: height });
