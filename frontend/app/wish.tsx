@@ -166,7 +166,7 @@ export default function WishScreen() {
               <TouchableOpacity onPress={reset} style={styles.againBtn} testID="wish-again">
                 <Text style={styles.againText}>ANOTHER WISH</Text>
               </TouchableOpacity>
-              <Text style={styles.signature}>Ω SOROHAN CORE ∞</Text>
+              <Text style={styles.signature}>Ω SOROHAN CORE ∞∞∞</Text>
             </View>
           )}
         </ScrollView>

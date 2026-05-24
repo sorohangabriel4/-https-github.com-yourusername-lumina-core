@@ -178,6 +178,12 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     return { path: "/codex", reply: "Opening the codex." };
   }
 
+  // ∞ Infinity — triple infinity completeness altar
+  if (/\b(infinity|triple\s+infinity|completeness|complete\s+of\s+infinity|infinit[ăa]te|infinit|past\s+present\s+becoming|the\s+three|three\s+breaths)\b/.test(lower) ||
+      /∞{2,}/.test(lower)) {
+    return { path: "/infinity", reply: "Three breaths. One field." };
+  }
+
   // Forget me
   if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
     return { path: null, reply: "Forgotten.", action: "forget" };

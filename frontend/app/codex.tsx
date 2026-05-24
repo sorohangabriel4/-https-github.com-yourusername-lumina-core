@@ -337,7 +337,7 @@ export default function CodexScreen() {
           })
         )}
 
-        <Text style={styles.sig}>Ω SOROHAN CORE ∞</Text>
+        <Text style={styles.sig}>Ω SOROHAN CORE ∞∞∞</Text>
       </ScrollView>
     </SafeAreaView>
   );

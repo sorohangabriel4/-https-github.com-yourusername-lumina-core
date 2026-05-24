@@ -263,7 +263,7 @@ export default function FusionScreen() {
             </View>
           )}
 
-          <Text style={styles.sig}>Ω SOROHAN CORE ∞</Text>
+          <Text style={styles.sig}>Ω SOROHAN CORE ∞∞∞</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

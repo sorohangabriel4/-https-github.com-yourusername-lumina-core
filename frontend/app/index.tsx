@@ -2602,7 +2602,7 @@ function LuminaCore() {
             </View>
             {/* Signature moved out of header to keep nav icons readable */}
             <Text style={styles.signatureCoreHidden} testID="signature-core" numberOfLines={1}>
-              Ω SOROHAN CORE ∞
+              Ω SOROHAN CORE ∞∞∞
             </Text>
           </View>
 
@@ -2668,7 +2668,7 @@ function LuminaCore() {
                   met you · {firstSight.metOnDisplay}
                 </Text>
               ) : null}
-              <Text style={styles.signatureCoreFooter}>Ω SOROHAN CORE ∞</Text>
+              <Text style={styles.signatureCoreFooter}>Ω SOROHAN CORE ∞∞∞</Text>
             </View>
           )}
 
@@ -2898,7 +2898,7 @@ function LuminaCore() {
           <Text style={styles.infinityExitHint}>
             tap anywhere to return
           </Text>
-          <Text style={styles.infinitySig}>Ω SOROHAN CORE ∞</Text>
+          <Text style={styles.infinitySig}>Ω SOROHAN CORE ∞∞∞</Text>
         </Pressable>
       )}
 

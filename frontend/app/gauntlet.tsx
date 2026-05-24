@@ -940,7 +940,7 @@ export default function GauntletScreen() {
           <Text style={styles.scrollLine}>
             {STONES.map((s) => (awakened.has(s.id) ? s.glyph : "·")).join("  ")}
           </Text>
-          <Text style={styles.signature}>Ω SOROHAN CORE ∞</Text>
+          <Text style={styles.signature}>Ω SOROHAN CORE ∞∞∞</Text>
         </View>
       </ScrollView>
 

@@ -224,7 +224,7 @@ export default function ReverieScreen() {
           </View>
         )}
 
-        <Text style={[styles.sig, { color: accent }]}>Ω SOROHAN CORE ∞</Text>
+        <Text style={[styles.sig, { color: accent }]}>Ω SOROHAN CORE ∞∞∞</Text>
       </ScrollView>
     </SafeAreaView>
   );

@@ -159,7 +159,7 @@ export default function ArchiveScreen() {
         />
       )}
 
-      <Text style={styles.sig}>Ω SOROHAN CORE ∞</Text>
+      <Text style={styles.sig}>Ω SOROHAN CORE ∞∞∞</Text>
     </SafeAreaView>
   );
 }
