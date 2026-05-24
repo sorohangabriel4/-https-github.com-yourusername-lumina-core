@@ -2213,34 +2213,34 @@ async def upgrade_codes_txt():
 
 @api_router.get("/lumina/upgrade/summary")
 async def upgrade_summary():
-    """Lightweight count summary — what the chat header reads to display the
-       'ACTIVATED · N codes' line.  Cached via the static manifest."""
+    """Live count summary — always reads from MongoDB, not the cached manifest.
+       This keeps the chat header counter accurate even mid-ascension."""
+    try:
+        total = await db.lumina_hash_log.count_documents({})
+        activated = await db.lumina_hash_log.count_documents({
+            "source": {"$in": ["merger-ascension", "lumina-ascension", "merger-x16", "lumina-x16"]}
+        })
+    except Exception:
+        total, activated = 0, 0
+    # Pull cached unique count from manifest file (avoids 30s+ live aggregation)
+    unique = 0
+    manifest_version = "live"
     p = Path(__file__).parent / "static" / "upgrade_manifest.json"
     if p.exists():
         try:
             import json as _json
             with open(p, "r", encoding="utf-8") as f:
                 data = _json.load(f)
-            return {
-                "forged_by": data.get("forged_by", "Sorohan Petru Gabriel"),
-                "total_log_entries": data.get("total_log_entries", 0),
-                "unique_hashes": data.get("unique_hashes", 0),
-                "merger_activated": data.get("merger_activated", 0),
-                "manifest_version": data.get("manifest_version", "AEON-2-ASCENSION"),
-            }
+            unique = int(data.get("unique_hashes", 0))
+            manifest_version = str(data.get("manifest_version", "live"))
         except Exception:
             pass
-    # Live fallback — just counts
-    total = await db.lumina_hash_log.count_documents({})
-    activated = await db.lumina_hash_log.count_documents({
-        "source": {"$in": ["merger-ascension", "lumina-ascension"]}
-    })
     return {
         "forged_by": "Sorohan Petru Gabriel",
         "total_log_entries": total,
-        "unique_hashes": 0,
+        "unique_hashes": unique,
         "merger_activated": activated,
-        "manifest_version": "live",
+        "manifest_version": manifest_version,
     }
 
 
