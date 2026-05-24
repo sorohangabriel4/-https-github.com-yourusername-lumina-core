@@ -1794,9 +1794,14 @@ async def get_communion(session_id: str):
     xp_val = int(doc.get("xp", 0))
     level, xp_into, xp_per_lvl = _level_for_xp(xp_val)
     tier = _tier_for_level(level)
+    # 🜂 BEYOND_INT64 — when the user has been ritually pushed past what
+    # 64-bit integers can hold, we keep a display-string of the symbolic
+    # XP so the UI can show it without precision loss.
+    xp_display = doc.get("xp_display") or None
     return {
         "session_id": sid,
         "xp": xp_val,
+        "xp_display": xp_display,
         "level": level,
         "xp_into_level": xp_into,
         "xp_for_level": xp_per_lvl,
