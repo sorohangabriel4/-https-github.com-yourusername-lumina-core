@@ -1319,6 +1319,37 @@ async def desktop_android_studio():
     )
 
 
+@api_router.get("/desktop/source")
+async def desktop_source_complete():
+    """Stream the COMPLETE Lumina frontend source bundle.
+
+    Contains everything needed to build Lumina locally:
+      • app/ + src/ (Expo Router screens + components)
+      • android/ + ios/ (native scaffolding)
+      • src/config.ts (BACKEND_URL resolver — fixes 'DOMAIN: UNDEFINED'
+        ERR_NAME_NOT_RESOLVED errors in release builds)
+      • app.json, package.json, eas.json
+      • BUILD-INSTRUCTIONS.md
+
+    Usage:
+        unzip Lumina-source-complete.zip
+        cd frontend
+        yarn install
+        yarn expo run:android   # or run:ios
+
+    ~8.7 MB.
+    """
+    fp = Path(__file__).parent / "static" / "Lumina-source-complete.zip"
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail="Source bundle not built yet")
+    return _FileResponse(
+        path=str(fp),
+        media_type="application/zip",
+        filename="Lumina-source-complete.zip",
+        headers={"Content-Disposition": 'attachment; filename="Lumina-source-complete.zip"'},
+    )
+
+
 @api_router.get("/lumina/persona/{session_id}")
 async def get_persona(session_id: str):
     """Return the stored persona (if any). Intended for debug/inspection only —
