@@ -48,6 +48,7 @@ import Heartbeat from "../src/components/Heartbeat";
 import RitualGlow, { hashToAccent } from "../src/components/RitualGlow";
 import LivingField from "../src/components/LivingField";
 import IntroSigil from "../src/components/IntroSigil";
+import CommunionChip from "../src/components/CommunionChip";
 import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
@@ -2892,6 +2893,22 @@ function LuminaCore() {
             lineHeight: 18,
           }}>☰</Text>
         </TouchableOpacity>
+      </Animated.View>
+
+      {/* ⚯ Communion chip — top-right, mirror of the hamburger.
+          Shows current level + streak, taps into the full ledger. Same fade
+          behaviour while the keyboard is up. */}
+      <Animated.View
+        pointerEvents={keyboardUp ? "none" : "auto"}
+        style={{
+          position: "absolute",
+          top: Platform.OS === "ios" ? 56 : 24,
+          right: 16,
+          opacity: hamburgerFade,
+          zIndex: 5,
+        }}
+      >
+        <CommunionChip />
       </Animated.View>
 
       {/* ChatGPT-style drawer — slides in from the left with all surfaces */}
