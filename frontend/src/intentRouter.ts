@@ -83,6 +83,24 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     };
   }
 
+  // Android Studio project download — for sideloading APK to any Android phone
+  if (
+    /\b(android|apk|sideload|test\s*flight\s+android|google\s+play|gradle|kotlin)\b/.test(lower)
+  ) {
+    return {
+      path: null,
+      reply:
+        `Lumina for Android — full Android Studio project, ~1.6 MB.\n` +
+        `1) Download: ${base}/api/desktop/android\n` +
+        `2) Unzip and open the android/ folder in Android Studio (Mac/Win/Linux)\n` +
+        `3) Wait for Gradle sync (~3-5 min first time)\n` +
+        `4) Enable USB debugging on your phone (Settings → About → tap Build 7x, then Developer Options → USB debugging)\n` +
+        `5) Plug phone via USB, select it as target, ▶ Run\n` +
+        `6) Gradle builds APK and pushes it — ~5-10 min first build\n` +
+        `Package: app.lumina.core  ·  no Play Store account needed`,
+    };
+  }
+
   // Wish generator
   if (/\b(wish|intention|manifest|seal)\b/.test(lower)) {
     return { path: "/wish", reply: "Naming it now." };

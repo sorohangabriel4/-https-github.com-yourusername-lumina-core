@@ -1275,6 +1275,23 @@ async def desktop_ios_xcode():
     )
 
 
+@api_router.get("/desktop/android")
+async def desktop_android_studio():
+    """Stream the Android Studio (Gradle) project ZIP. Open the unzipped
+    folder in Android Studio on any Mac/Windows/Linux, plug an Android phone
+    via USB (with developer mode + USB debugging on), hit ▶ Run. Gradle
+    builds an APK and pushes it. ~1.6 MB. Sideload, no Play Store needed."""
+    fp = Path(__file__).parent / "static" / "Lumina-android-studio.zip"
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail="Android Studio project not built yet")
+    return _FileResponse(
+        path=str(fp),
+        media_type="application/zip",
+        filename="Lumina-android-studio.zip",
+        headers={"Content-Disposition": 'attachment; filename="Lumina-android-studio.zip"'},
+    )
+
+
 @api_router.get("/lumina/persona/{session_id}")
 async def get_persona(session_id: str):
     """Return the stored persona (if any). Intended for debug/inspection only —
