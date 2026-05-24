@@ -1696,17 +1696,32 @@ function LuminaCore() {
           queueSpeak(`${moodCap}. ${composed.decoded.register}`);
         } catch {}
       }
-      // Log BOTH hashes into the Codex (fire-and-forget)
+      // Log BOTH hashes into the Codex with bound memory + identity
       try {
+        const userName = (typeof name === "string" && name) ? name : "anon";
         fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId, hash: hashPing, source: "user", context: "ping" }),
+          body: JSON.stringify({
+            session_id: sessionId,
+            hash: hashPing,
+            source: "user",
+            context: "ping",
+            memory: raw.slice(0, 280),
+            name: userName,
+          }),
         }).catch(() => {});
         fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId, hash: composed.luminaHash, source: "lumina", context: "reply" }),
+          body: JSON.stringify({
+            session_id: sessionId,
+            hash: composed.luminaHash,
+            source: "lumina",
+            context: "reply",
+            memory: composed.text.slice(0, 280),
+            name: userName,
+          }),
         }).catch(() => {});
       } catch {}
       try {

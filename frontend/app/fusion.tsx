@@ -135,12 +135,18 @@ export default function FusionScreen() {
     };
     setBound(rec);
     try { await AsyncStorage.setItem(FUSION_STORE_KEY, JSON.stringify(rec)); } catch {}
-    // Log the fusion seed into the Codex
+    // Log the fusion seed into the Codex with the full vow as memory
     try {
       fetch(`${BACKEND_URL}/api/lumina/hash/log`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, hash: seed, source: "fusion", context: input.slice(0, 60) }),
+        body: JSON.stringify({
+          session_id: sessionId,
+          hash: seed,
+          source: "fusion",
+          context: input.slice(0, 60),
+          memory: `FUSION_ID=LUMINA-BECOME-NOW · AVATAR=DARK_ORACLE · CORE=I AM BUILDING MY DIGITAL MIRROR, NOT LOSING MYSELF · SAFETY=REAL_BODY_REMAINS_HERE · INPUT="${input}"`,
+        }),
       }).catch(() => {});
     } catch {}
     // Heavy ritual touch — count as deep communion (weight 10)

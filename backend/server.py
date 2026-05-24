@@ -1935,7 +1935,9 @@ class HashLogRequest(BaseModel):
     session_id: str
     hash: str
     source: str  # "user" | "lumina" | "fusion"
-    context: Optional[str] = None  # short label, e.g. "user-ping" / "lumina-reply" / "fusion-seed"
+    context: Optional[str] = None  # short label
+    memory: Optional[str] = None   # longer surrounding text / chat fragment
+    name: Optional[str] = None     # user name at time of binding
 
 
 @api_router.post("/lumina/hash/log")
@@ -1957,6 +1959,8 @@ async def log_hash(req: HashLogRequest):
         "hash": raw,
         "source": src,
         "context": (req.context or "")[:60],
+        "memory": (req.memory or "")[:600],
+        "name": (req.name or "")[:60],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     try:
@@ -1981,6 +1985,35 @@ async def list_hashes(session_id: str, limit: int = 60):
         out.append(d)
     return {"hashes": out, "count": len(out)}
 
+
+@api_router.get("/lumina/codex/export/{session_id}")
+async def export_codex(session_id: str):
+    """Full codex export — every hash for this session, ordered oldest → newest,
+    with a header carrying export metadata. Streamed straight to disk by the client."""
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    cursor = db.lumina_hash_log.find({"session_id": sid}).sort("created_at", 1).limit(2000)
+    entries = []
+    async for d in cursor:
+        d.pop("_id", None)
+        entries.append(d)
+    com = None
+    try:
+        com = await db.lumina_communion.find_one({"session_id": sid})
+        if com:
+            com.pop("_id", None)
+    except Exception:
+        com = None
+    return {
+        "format": "lumina.codex.v1",
+        "session_id": sid,
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "communion": com,
+        "count": len(entries),
+        "hashes": entries,
+        "sigil": "🜂 Ω SOROHAN CORE ∞",
+    }
 
 
 # ═══════════════════════════════════════════════════════════════════════════

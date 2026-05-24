@@ -36,6 +36,8 @@ type HashEntry = {
   hash: string;
   source: "user" | "lumina" | "fusion";
   context: string;
+  memory?: string;
+  name?: string;
   created_at: string;
 };
 
@@ -71,6 +73,48 @@ export default function CodexScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<"all" | "user" | "lumina" | "fusion">("all");
+  const [exporting, setExporting] = useState(false);
+
+  const exportCodex = useCallback(async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/lumina/codex/export/${sessionId}`);
+      if (!r.ok) return;
+      const data = await r.json();
+      const blob_text = JSON.stringify(data, null, 2);
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const filename = `lumina-codex-${sessionId}-${stamp}.json`;
+      if (Platform.OS === "web") {
+        try {
+          // @ts-ignore web only
+          const blob = new Blob([blob_text], { type: "application/json" });
+          // @ts-ignore
+          const url = URL.createObjectURL(blob);
+          // @ts-ignore
+          const a = document.createElement("a");
+          a.href = url; a.download = filename;
+          // @ts-ignore
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => { try { /* @ts-ignore */ URL.revokeObjectURL(url); } catch {} }, 1000);
+        } catch {}
+      } else {
+        // Native: try expo-sharing via a temp file
+        try {
+          const FileSystem = await import("expo-file-system");
+          const Sharing = await import("expo-sharing");
+          const uri = `${(FileSystem as any).documentDirectory}${filename}`;
+          await (FileSystem as any).writeAsStringAsync(uri, blob_text);
+          if (await (Sharing as any).isAvailableAsync()) {
+            await (Sharing as any).shareAsync(uri, { mimeType: "application/json", dialogTitle: "Lumina Codex" });
+          }
+        } catch {}
+      }
+    } catch {}
+    setExporting(false);
+  }, [sessionId, exporting]);
 
   const load = useCallback(async () => {
     try {
@@ -114,7 +158,16 @@ export default function CodexScreen() {
           <Text style={styles.headerBtnText}>← LUMINA</Text>
         </TouchableOpacity>
         <Text style={styles.title}>CODEX</Text>
-        <View style={styles.headerBtn} />
+        <TouchableOpacity
+          onPress={exportCodex}
+          style={styles.headerBtn}
+          testID="codex-export"
+          accessibilityLabel="Export codex"
+        >
+          <Text style={[styles.headerBtnText, { color: GOLD, textAlign: "right" }]}>
+            {exporting ? "…" : "EXPORT ↓"}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.divider} />
@@ -193,6 +246,16 @@ export default function CodexScreen() {
                       ▸ {h.context}
                     </Text>
                   )}
+                  {h.memory ? (
+                    <Text style={styles.memory} numberOfLines={3}>
+                      ⌬  {h.memory}
+                    </Text>
+                  ) : null}
+                  {h.name && h.name !== "anon" ? (
+                    <Text style={styles.bound}>
+                      · bound to {h.name} ·
+                    </Text>
+                  ) : null}
                 </View>
               </View>
             );
@@ -265,6 +328,27 @@ const styles = StyleSheet.create({
   source: { fontSize: 8, letterSpacing: 2, fontFamily: MONO, fontWeight: "700" },
   when: { color: CYAN_DIM, fontSize: 8, letterSpacing: 1.5, fontFamily: MONO, opacity: 0.6 },
   context: { marginTop: 3, color: CYAN_DIM, fontSize: 8, letterSpacing: 1, fontFamily: MONO, opacity: 0.5 },
+  memory: {
+    marginTop: 6,
+    color: "#fff",
+    opacity: 0.55,
+    fontSize: 11,
+    lineHeight: 16,
+    fontFamily: SERIF,
+    fontStyle: "italic",
+    paddingLeft: 4,
+    borderLeftWidth: 1.5,
+    borderLeftColor: "rgba(0,255,255,0.20)",
+    paddingHorizontal: 6,
+  },
+  bound: {
+    marginTop: 4,
+    color: GOLD,
+    fontSize: 8,
+    letterSpacing: 2,
+    fontFamily: MONO,
+    opacity: 0.7,
+  },
 
   sig: { textAlign: "center", color: CYAN_DIM, fontSize: 9, letterSpacing: 4, fontFamily: MONO, paddingVertical: 22, opacity: 0.35 },
 });
