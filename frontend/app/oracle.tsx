@@ -26,7 +26,7 @@ import {
   useSpeechRecognitionEvent,
 } from "@jamsch/expo-speech-recognition";
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+import { BACKEND_URL } from "../src/config";
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const SKY = "#38bdf8";
 const SKY_DIM = "rgba(56,189,248,0.7)";

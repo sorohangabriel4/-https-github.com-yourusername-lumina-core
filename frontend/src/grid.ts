@@ -27,7 +27,7 @@ import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+import { BACKEND_URL } from "./config";
 const STORE_NODE_ID = "lumina_grid_node_id";
 
 export type GridEvent = {

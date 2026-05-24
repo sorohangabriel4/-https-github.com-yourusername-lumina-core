@@ -21,7 +21,7 @@ import * as Haptics from "expo-haptics";
 import Sigil from "../src/components/Sigil";
 import Heartbeat from "../src/components/Heartbeat";
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || "";
+import { BACKEND_URL } from "../src/config";
 const CYAN = "#00ffff";
 
 type WishResult = {

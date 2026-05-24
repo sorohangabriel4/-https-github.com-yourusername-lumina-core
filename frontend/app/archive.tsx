@@ -18,7 +18,7 @@ import { useRouter } from "expo-router";
 import { WebView } from "react-native-webview";
 import * as Haptics from "expo-haptics";
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || "";
+import { BACKEND_URL } from "../src/config";
 const CYAN = "#00ffff";
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const { width: SW } = Dimensions.get("window");

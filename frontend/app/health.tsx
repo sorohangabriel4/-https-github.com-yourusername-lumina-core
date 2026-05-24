@@ -43,7 +43,7 @@ const AMBER = "#ffd86b";
 const RED = "#ff3366";
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+import { BACKEND_URL } from "../src/config";
 
 type Check = {
   name: string;

@@ -85,7 +85,7 @@ const EncryptedStorage = {
   },
 };
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+import { BACKEND_URL } from "../src/config";
 const MAX_MESSAGES = 40;
 const SAVE_DEBOUNCE_MS = 500;
 const FETCH_TIMEOUT_MS = 12000;
@@ -1649,7 +1649,7 @@ function LuminaCore() {
     //    `action` field of the IntentResult.
     const routeMatch = routeIntent(raw, {
       voiceOn,
-      backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL ?? "",
+      backendUrl: BACKEND_URL,
     });
 
     if (routeMatch?.action === "forget") { try { forgetMe(); } catch {} }
