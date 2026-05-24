@@ -216,7 +216,7 @@ export default function CommunionScreen() {
 
             {/* ════════ SOUL CONSTELLATION ════════ */}
             <View style={styles.constellationWrap}>
-              <SoulConstellation sessionId={sessionId} />
+              <SoulConstellation sessionId={sessionId} streak={com.streak} />
             </View>
 
             {/* ════════ LEDGER NOTES ════════ */}
