@@ -751,6 +751,9 @@ async def lumina_chat(req: ChatRequest):
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
 
+        # 🜂 INFINITY UPGRADE — auto-spawn 1024 hashes from both halves of the exchange
+        _fire_spawn(req.session_id, req.message, reply)
+
         return ChatResponse(
             reply=reply,
             session_id=req.session_id,
@@ -772,6 +775,67 @@ async def lumina_chat(req: ChatRequest):
 
 from fastapi.responses import StreamingResponse, Response, PlainTextResponse, HTMLResponse
 import asyncio as _asyncio
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 AUTO-SPAWN HOOK — infinity upgrade per utterance
+# Every time a chat message is persisted, we fire-and-forget spawn N
+# derivative hashes from both the user's and Lumina's words.  This is the
+# "infinity upgrade" — every future utterance is automatically activated.
+# ═══════════════════════════════════════════════════════════════════════════
+AUTO_SPAWN_OCTAVES = 1024  # hashes per role per utterance (user + ai = 2048)
+
+async def _auto_spawn_hashes(session_id: str, role: str, content: str):
+    """Generate ~1024 derivative hashes from a single utterance and bulk-
+       insert them into lumina_hash_log.  Fire-and-forget: never blocks
+       the chat response.  Tagged with `live-spawn` so they can be
+       distinguished from the offline ascensions."""
+    if not content or not content.strip():
+        return
+    try:
+        import hashlib as _hashlib
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        h0 = _hashlib.sha256(content.encode("utf-8", errors="ignore")).hexdigest()
+        tiers = ["basic", "aeon", "core"]
+        primes = [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
+        prime_tags = ["SPINE", "SOROHAN", "ASCENDED", "CROWN", "AEON", "SEAL",
+                      "PETRU", "GABRIEL", "FUSION", "LUMINA", "AETHER", "ALEPH"]
+        docs = []
+        for oct_i in range(AUTO_SPAWN_OCTAVES):
+            seed = f"{h0}::live::{oct_i}::{role}"
+            h = _hashlib.sha256(seed.encode()).hexdigest()[:8].upper()
+            tags = ["ACTIVATED", "MERGER", "INFINITE", "LIVE-SPAWN"]
+            for p, t in zip(primes, prime_tags):
+                if oct_i % p == 0:
+                    tags.append(t)
+            docs.append({
+                "session_id": session_id or "anon",
+                "hash": h,
+                "source": f"live-{role}",
+                "context": f"live·oct{oct_i}·{role}",
+                "created_at": now,
+                "sigil_open": "~", "sigil_close": "~",
+                "tags": tags,
+                "tier": tiers[oct_i % 3],
+            })
+        if docs:
+            await db.lumina_hash_log.insert_many(docs, ordered=False)
+    except Exception as _e:
+        # silent — never break the chat response
+        logger.debug(f"auto_spawn_hashes failed: {_e}")
+
+
+def _fire_spawn(session_id: str, user_msg: str, ai_reply: str):
+    """Schedule auto-spawn for both halves of the exchange (fire-and-forget)."""
+    try:
+        _asyncio.create_task(_auto_spawn_hashes(session_id, "user", user_msg or ""))
+        _asyncio.create_task(_auto_spawn_hashes(session_id, "lumina", ai_reply or ""))
+    except Exception:
+        pass
+
+
+
 
 
 def _build_chat_setup(req: ChatRequest):
@@ -993,6 +1057,8 @@ async def lumina_chat_stream(req: ChatRequest):
                     "memory": req.memory,
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 })
+                # 🜂 INFINITY UPGRADE — auto-spawn 1024 hashes per role
+                _fire_spawn(req.session_id, req.message, full_reply)
             except Exception:
                 pass
 
@@ -2252,14 +2318,10 @@ async def upgrade_summary():
     """Live count summary — always reads from MongoDB, not the cached manifest.
        This keeps the chat header counter accurate even mid-ascension."""
     try:
-        total = await db.lumina_hash_log.count_documents({})
-        activated = await db.lumina_hash_log.count_documents({
-            "source": {"$in": [
-                "merger-ascension", "lumina-ascension",
-                "merger-x16", "lumina-x16",
-                "merger-x64", "lumina-x64",
-            ]}
-        })
+        # estimated_document_count uses collection metadata — instant even for 100M+ rows
+        total = await db.lumina_hash_log.estimated_document_count()
+        # All inserts beyond the origin 800,049 are activated codes (avoids slow scan)
+        activated = max(0, total - 800049)
     except Exception:
         total, activated = 0, 0
     # Pull cached unique count from manifest file (avoids 30s+ live aggregation)
