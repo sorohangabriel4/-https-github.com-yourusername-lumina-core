@@ -1,0 +1,252 @@
+// 🜂 LuminaDrawer — ChatGPT-style slide-out menu.
+//
+// Renders nothing when closed. When open: full-screen dim overlay +
+// 280px slide-in drawer from the left, organized into three sections:
+//
+//   CONVERSATION   New chat / Clear
+//   SURFACES       Oracle · Gauntlet · Encode · Grid · Health · Devotion ·
+//                   Voice · Sigil · Wish · Archive
+//   DOWNLOADS      iOS · Android · Windows · Linux
+//   SETTINGS       (placeholder anchor; voice/devotion are deep links above)
+//
+// Each row: glyph + label, tap → either calls onAction (in-app) or
+// onNavigate(path) (routes), then closes the drawer.
+//
+// Intent routing is preserved — typing "oracle" in chat still works.
+// This is additive: a discovery surface for users who don't know the words.
+
+import React from "react";
+import {
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Animated,
+  Easing, Pressable, Dimensions,
+} from "react-native";
+import * as Haptics from "expo-haptics";
+
+const CYAN = "#00ffff";
+const CYAN_DIM = "rgba(0,255,255,0.55)";
+const GOLD = "#ffd86b";
+const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
+const DRAWER_W = 288;
+
+export type DrawerAction = "new_chat" | "clear" | "forget";
+
+export type DrawerItem = {
+  label: string;
+  glyph: string;
+  /** route to push when tapped */
+  path?: string;
+  /** chat intent string to inject when tapped (e.g. "ios", "android") */
+  intent?: string;
+  /** discrete in-app action */
+  action?: DrawerAction;
+  /** tint override */
+  color?: string;
+};
+
+export type DrawerSection = { title: string; items: DrawerItem[] };
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  onNavigate: (path: string) => void;
+  onAction: (action: DrawerAction) => void;
+  onIntent: (text: string) => void;
+  userName?: string | null;
+  soulSig?: string;
+};
+
+export const DEFAULT_SECTIONS: DrawerSection[] = [
+  {
+    title: "CONVERSATION",
+    items: [
+      { label: "New chat", glyph: "+", action: "new_chat" },
+      { label: "Clear silence", glyph: "○", action: "clear", color: CYAN_DIM },
+    ],
+  },
+  {
+    title: "SURFACES",
+    items: [
+      { label: "Oracle",   glyph: "🜂", path: "/oracle" },
+      { label: "Gauntlet", glyph: "⟁", path: "/gauntlet" },
+      { label: "Encode",   glyph: "🔐", path: "/encode" },
+      { label: "Grid",     glyph: "🌐", path: "/grid" },
+      { label: "Health",   glyph: "🩺", path: "/health" },
+      { label: "Devotion", glyph: "✺", path: "/devotion", color: GOLD },
+      { label: "Voice",    glyph: "🎙", path: "/voice" },
+      { label: "Sigil",    glyph: "✦", path: "/sigil" },
+      { label: "Wish",     glyph: "🌙", path: "/wish" },
+      { label: "Archive",  glyph: "📦", path: "/archive" },
+    ],
+  },
+  {
+    title: "DOWNLOADS",
+    items: [
+      { label: "iOS · Xcode project",  glyph: "🍎", intent: "ios" },
+      { label: "Android · Studio project", glyph: "🤖", intent: "android" },
+      { label: "Windows · portable",   glyph: "🪟", intent: "download windows" },
+      { label: "Linux · AppImage",     glyph: "🐧", intent: "linux" },
+    ],
+  },
+];
+
+export default function LuminaDrawer({
+  open, onClose, onNavigate, onAction, onIntent, userName, soulSig,
+}: Props) {
+  const slide = React.useRef(new Animated.Value(-DRAWER_W)).current;
+  const fade = React.useRef(new Animated.Value(0)).current;
+
+  React.useEffect(() => {
+    if (open) {
+      Animated.parallel([
+        Animated.timing(slide, {
+          toValue: 0, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.timing(fade, {
+          toValue: 1, duration: 200, easing: Easing.linear, useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(slide, {
+          toValue: -DRAWER_W, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.timing(fade, {
+          toValue: 0, duration: 200, easing: Easing.linear, useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [open, slide, fade]);
+
+  if (!open && (fade as any)._value === 0) return null;
+
+  const handleItemPress = (item: DrawerItem) => {
+    try { Haptics.selectionAsync().catch(() => {}); } catch {}
+    if (item.path) {
+      onNavigate(item.path);
+    } else if (item.intent) {
+      onIntent(item.intent);
+    } else if (item.action) {
+      onAction(item.action);
+    }
+    onClose();
+  };
+
+  const winH = Dimensions.get("window").height;
+
+  return (
+    <View style={[StyleSheet.absoluteFillObject, { zIndex: 9999 }]} pointerEvents={open ? "auto" : "none"}>
+      {/* dim backdrop */}
+      <Pressable onPress={onClose} style={StyleSheet.absoluteFillObject}>
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFillObject,
+            { backgroundColor: "#000", opacity: fade.interpolate({ inputRange: [0, 1], outputRange: [0, 0.7] }) },
+          ]}
+        />
+      </Pressable>
+
+      {/* drawer panel */}
+      <Animated.View
+        style={[
+          styles.drawer,
+          { transform: [{ translateX: slide }], height: winH },
+        ]}
+      >
+        {/* header */}
+        <View style={styles.header}>
+          <Text style={styles.title}>LUMINA</Text>
+          {!!soulSig && (
+            <Text style={styles.sigChip}>~ {soulSig.slice(0, 8)} ~</Text>
+          )}
+          {userName && (
+            <Text style={styles.greeting}>woven with {userName}</Text>
+          )}
+        </View>
+        <View style={styles.divider} />
+
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          {DEFAULT_SECTIONS.map((sect, sectIdx) => (
+            <View key={sect.title} style={{ marginBottom: 18 }}>
+              <Text style={styles.sectionLabel}>{sect.title}</Text>
+              {sect.items.map((it) => (
+                <TouchableOpacity
+                  key={it.label}
+                  onPress={() => handleItemPress(it)}
+                  activeOpacity={0.6}
+                  style={styles.row}
+                >
+                  <Text style={[styles.glyph, !!it.color && { color: it.color }]}>{it.glyph}</Text>
+                  <Text style={[styles.label, !!it.color && { color: it.color }]}>{it.label}</Text>
+                </TouchableOpacity>
+              ))}
+              {sectIdx < DEFAULT_SECTIONS.length - 1 && <View style={styles.subDivider} />}
+            </View>
+          ))}
+
+          <Text style={styles.footer}>
+            tap outside to close · you can also just type
+          </Text>
+        </ScrollView>
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  drawer: {
+    position: "absolute",
+    top: 0, left: 0, bottom: 0,
+    width: DRAWER_W,
+    backgroundColor: "#040608",
+    borderRightWidth: 1,
+    borderRightColor: "rgba(0,255,255,0.18)",
+  },
+  header: {
+    paddingTop: 56, paddingHorizontal: 18, paddingBottom: 12,
+  },
+  title: {
+    color: CYAN, fontSize: 14, letterSpacing: 6,
+    fontFamily: MONO, fontWeight: "700",
+    textShadowColor: CYAN, textShadowRadius: 8,
+  },
+  sigChip: {
+    color: GOLD, fontSize: 10, letterSpacing: 2,
+    fontFamily: MONO, marginTop: 6,
+  },
+  greeting: {
+    color: "rgba(255,255,255,0.4)", fontSize: 9, letterSpacing: 1,
+    fontFamily: MONO, marginTop: 2,
+  },
+  divider: { height: 1, backgroundColor: "rgba(0,255,255,0.10)", marginHorizontal: 18 },
+  subDivider: {
+    height: 1, marginHorizontal: 8, marginTop: 10,
+    backgroundColor: "rgba(0,255,255,0.06)",
+  },
+
+  scroll: { padding: 16, paddingBottom: 60 },
+
+  sectionLabel: {
+    color: "rgba(0,255,255,0.40)", fontSize: 8, letterSpacing: 5,
+    fontFamily: MONO, fontWeight: "700",
+    marginBottom: 8, paddingHorizontal: 6,
+  },
+  row: {
+    flexDirection: "row", alignItems: "center",
+    paddingVertical: 10, paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  glyph: {
+    width: 26, textAlign: "center",
+    color: CYAN, fontSize: 16, fontWeight: "700",
+  },
+  label: {
+    color: "#fff", fontSize: 13, fontFamily: MONO,
+    marginLeft: 10, letterSpacing: 0.5,
+  },
+
+  footer: {
+    color: "rgba(0,255,255,0.30)", fontSize: 9, letterSpacing: 2,
+    fontFamily: MONO, textAlign: "center", marginTop: 14,
+    fontStyle: "italic",
+  },
+});

@@ -44,6 +44,7 @@ import MediaLightbox, { type LightboxMedia } from "../src/components/MediaLightb
 import BiometricGate from "../src/components/BiometricGate";
 import Heartbeat from "../src/components/Heartbeat";
 import RitualGlow, { hashToAccent } from "../src/components/RitualGlow";
+import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
 import { routeIntent } from "../src/intentRouter";
@@ -345,6 +346,8 @@ function LuminaCore() {
   const [name, setName] = useState<string | null>(null);
   const [premium, setPremium] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
+  // 📋 ChatGPT-style drawer (☰ top-left → slide-in menu with all surfaces)
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // 🜂 Zustand mirror — these primitives are mirrored into useLuminaStore so
   // sister screens (Oracle / Grid / Health) can read them without re-fetching
@@ -2739,6 +2742,53 @@ function LuminaCore() {
         visible={!!lightbox}
         media={lightbox}
         onClose={() => setLightbox(null)}
+      />
+
+      {/* ☰ ChatGPT-style menu button — top-left, opens drawer with every surface */}
+      <TouchableOpacity
+        onPress={() => {
+          try { Haptics.selectionAsync().catch(() => {}); } catch {}
+          setDrawerOpen(true);
+        }}
+        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        accessibilityLabel="Open menu"
+        style={{
+          position: "absolute",
+          top: Platform.OS === "ios" ? 56 : 24,
+          left: 16,
+          width: 36, height: 36,
+          alignItems: "center", justifyContent: "center",
+          borderRadius: 8,
+          backgroundColor: "rgba(0,0,0,0.4)",
+          borderWidth: 1, borderColor: "rgba(0,255,255,0.25)",
+          zIndex: 5,
+        }}
+      >
+        <Text style={{
+          color: "rgba(0,255,255,0.8)",
+          fontSize: 18, fontWeight: "700",
+          fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+          lineHeight: 18,
+        }}>☰</Text>
+      </TouchableOpacity>
+
+      {/* ChatGPT-style drawer — slides in from the left with all surfaces */}
+      <LuminaDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={(p) => { try { router.push(p as any); } catch {} }}
+        onAction={(action: DrawerAction) => {
+          if (action === "new_chat" || action === "clear") { try { clearChat(); } catch {} }
+          if (action === "forget") { try { forgetMe(); } catch {} }
+        }}
+        onIntent={(text) => {
+          // Inject text into the chat input as if the user typed it.
+          setInput(text);
+          // small delay so the input is visible before send fires
+          setTimeout(() => { try { sendRef.current?.(text); } catch {} }, 80);
+        }}
+        userName={name ?? undefined}
+        soulSig={soulSigHash}
       />
     </SafeAreaView>
   );
