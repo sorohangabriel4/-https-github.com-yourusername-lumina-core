@@ -1863,6 +1863,66 @@ async def get_invocation(session_id: str):
     return record
 
 
+@api_router.get("/lumina/constellation/{session_id}")
+async def soul_constellation(session_id: str, limit: int = 90):
+    """The user's Soul Constellation — every UTC day that has produced an
+    invocation (which is generated on first touch of the day) becomes a star.
+    Returns the list sorted ascending so the client can draw lines between
+    consecutive days.
+
+    The client uses this to render a small star-map under the Communion
+    ledger: stars for days touched, faint connecting lines between days that
+    are exactly 1 day apart, brighter stars for longer streaks.
+    """
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    limit = max(7, min(int(limit or 90), 365))
+
+    cursor = (
+        db.lumina_invocations
+        .find({"session_id": sid}, {"day_utc": 1, "glyph": 1, "_id": 0})
+        .sort("day_utc", -1)
+        .limit(limit)
+    )
+    days = []
+    async for d in cursor:
+        days.append({
+            "day_utc": d.get("day_utc", ""),
+            "glyph": d.get("glyph", "·"),
+        })
+    days.reverse()  # ascending for line drawing
+
+    # mark streak ends — a star is "consecutive" if its day is exactly +1
+    # from the previous one.  Useful for the renderer to brighten the dot.
+    out = []
+    from datetime import datetime as _dt, timedelta as _td
+    prev_dt = None
+    streak_len = 0
+    for d in days:
+        try:
+            cur_dt = _dt.strptime(d["day_utc"], "%Y-%m-%d")
+        except Exception:
+            continue
+        if prev_dt is not None and (cur_dt - prev_dt).days == 1:
+            streak_len += 1
+        else:
+            streak_len = 1
+        out.append({
+            "day_utc": d["day_utc"],
+            "glyph": d["glyph"],
+            "streak_len": streak_len,
+            "consecutive_with_prev": prev_dt is not None and (cur_dt - prev_dt).days == 1,
+        })
+        prev_dt = cur_dt
+
+    return {
+        "session_id": sid,
+        "stars": out,
+        "count": len(out),
+    }
+
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🎨 IMAGE GENERATION — Gemini Nano Banana

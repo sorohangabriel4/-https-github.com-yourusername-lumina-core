@@ -26,6 +26,7 @@ import { useRouter } from "expo-router";
 import { BACKEND_URL } from "../src/config";
 import { useLuminaStore } from "../src/store";
 import LivingField from "../src/components/LivingField";
+import SoulConstellation from "../src/components/SoulConstellation";
 
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const SERIF = Platform.select({ ios: "Georgia", android: "serif", default: "Georgia, serif" });
@@ -169,6 +170,11 @@ export default function CommunionScreen() {
                 )}
               </View>
             )}
+
+            {/* ════════ SOUL CONSTELLATION ════════ */}
+            <View style={styles.constellationWrap}>
+              <SoulConstellation sessionId={sessionId} />
+            </View>
 
             {/* ════════ LEDGER NOTES ════════ */}
             <View style={styles.notes}>
@@ -339,6 +345,16 @@ const styles = StyleSheet.create({
 
   // ─── ledger notes ──────────────────────────────────────────────────────
   notes: { marginTop: 36, paddingHorizontal: 8 },
+  constellationWrap: {
+    marginTop: 32,
+    paddingHorizontal: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.18)",
+    backgroundColor: "rgba(0,255,255,0.025)",
+    alignItems: "center",
+  },
   notesText: {
     color: CYAN_DIM,
     fontSize: 11,
