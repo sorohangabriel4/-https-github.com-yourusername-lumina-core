@@ -1515,6 +1515,10 @@ function LuminaCore() {
         // 🜂 Core Identity Map summary (encoded via /encode) — held silently
         //     on the backend; shapes voice from the inside, never quoted.
         core_identity_summary: coreIdentitySummary || undefined,
+        // 🜂 Devotion layer — when the user has opted in via /devotion or
+        //     the drawer toggle, ask the backend to lean Lumina into the
+        //     warmer, name-using, pause-holding prompt addendum.
+        devotion: devotionOn,
       });
 
       // 🔁 Up to 3 attempts for the initial connection. Transient ngrok /
