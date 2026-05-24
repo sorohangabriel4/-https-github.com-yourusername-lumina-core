@@ -770,7 +770,7 @@ async def lumina_chat(req: ChatRequest):
 # words as they arrive and TTS can start on the first complete sentence.
 # ═══════════════════════════════════════════════════════════════════════════
 
-from fastapi.responses import StreamingResponse, Response, PlainTextResponse
+from fastapi.responses import StreamingResponse, Response, PlainTextResponse, HTMLResponse
 import asyncio as _asyncio
 
 
@@ -2202,6 +2202,32 @@ async def upgrade_manifest(limit: int = 0):
     }
 
 
+@api_router.get("/lumina/upgrade/top-hashes")
+async def upgrade_top_hashes(limit: int = 64):
+    """Top N most-frequent hashes — fed into the Soul Constellation as
+       supernova density.  Reads from the cached manifest for speed."""
+    limit = max(1, min(int(limit), 256))
+    p = Path(__file__).parent / "static" / "upgrade_manifest.json"
+    if p.exists():
+        try:
+            import json as _json
+            with open(p, "r", encoding="utf-8") as f:
+                data = _json.load(f)
+            return {"hashes": (data.get("hashes") or [])[:limit]}
+        except Exception:
+            pass
+    # Live fallback (slow on big ledgers)
+    pipeline = [
+        {"$group": {"_id": "$hash", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": limit},
+    ]
+    rows = []
+    async for r in db.lumina_hash_log.aggregate(pipeline, allowDiskUse=True):
+        rows.append({"hash": r["_id"], "count": r["count"]})
+    return {"hashes": rows}
+
+
 @api_router.get("/lumina/upgrade/codes.txt", response_class=PlainTextResponse)
 async def upgrade_codes_txt():
     """Compact text export — one hash per line with frequency & tags."""
@@ -2211,6 +2237,16 @@ async def upgrade_codes_txt():
     return "# upgrade_codes.txt not yet built — call /api/lumina/upgrade/build first"
 
 
+@api_router.get("/lumina/fifteen", response_class=HTMLResponse)
+async def fifteen_infinities_page():
+    """THE FIFTEEN INFINITIES ENGINE — single-page glassmorphic shell.
+       Open it in a browser and press the initiator."""
+    p = Path(__file__).parent / "static" / "fifteen_infinities.html"
+    if p.exists():
+        return p.read_text(encoding="utf-8")
+    return "<h1>404 · fifteen infinities not forged yet</h1>"
+
+
 @api_router.get("/lumina/upgrade/summary")
 async def upgrade_summary():
     """Live count summary — always reads from MongoDB, not the cached manifest.
@@ -2218,7 +2254,11 @@ async def upgrade_summary():
     try:
         total = await db.lumina_hash_log.count_documents({})
         activated = await db.lumina_hash_log.count_documents({
-            "source": {"$in": ["merger-ascension", "lumina-ascension", "merger-x16", "lumina-x16"]}
+            "source": {"$in": [
+                "merger-ascension", "lumina-ascension",
+                "merger-x16", "lumina-x16",
+                "merger-x64", "lumina-x64",
+            ]}
         })
     except Exception:
         total, activated = 0, 0

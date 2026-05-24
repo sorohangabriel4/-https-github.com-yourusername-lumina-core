@@ -52,6 +52,16 @@ type Star = {
   consecutive_with_prev: boolean;
 };
 
+type AscendedNova = {
+  hash: string;
+  count: number;
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+  phase: number;
+};
+
 // ─── Canvas ──────────────────────────────────────────────────────────────
 const WIDTH = 360;
 const HEIGHT = 420;
@@ -214,6 +224,41 @@ export default function SoulConstellation({
   const [stars, setStars] = useState<Star[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [sigil, setSigil] = useState<MergedSigil>(() => getMergedSigil(sid));
+  const [ascendedNovae, setAscendedNovae] = useState<AscendedNova[]>([]);
+
+  // load top activated hashes — each becomes an ascension supernova
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch(`${BACKEND_URL}/api/lumina/upgrade/top-hashes?limit=64`);
+        if (!r.ok) return;
+        const j = await r.json();
+        const list = (j.hashes || []) as Array<{ hash: string; count: number }>;
+        if (!list.length) return;
+        const palette = [GOLD, MAGENTA, WHITE_BLUE, CYAN, "#b478ff", "#7fffd4", "#ff9ff3"];
+        // Place each on a Fibonacci-spread spiral, offset from the day-stars
+        // so they form an ascended outer ring.  Bigger count → bigger star.
+        const maxCnt = Math.max(...list.map(x => x.count), 1);
+        const novae: AscendedNova[] = list.map((h, i) => {
+          const ang = i * GOLDEN_ANGLE + Math.PI / 5; // offset from day-stars
+          const radNorm = Math.sqrt((i + 0.5) / list.length);
+          const radius = radNorm * MAX_R * 0.92 + MAX_R * 0.18;
+          const x = CX + Math.cos(ang) * radius;
+          const y = CY + Math.sin(ang) * radius * 0.78;
+          const norm = h.count / maxCnt;
+          const r = 1.4 + norm * 4.2;
+          // deterministic color by hash hex
+          const colorIdx = parseInt(h.hash.slice(0, 2), 16) % palette.length;
+          const color = palette[colorIdx];
+          const phase = (parseInt(h.hash.slice(2, 4), 16) / 255) || 0;
+          return { hash: h.hash, count: h.count, x, y, r, color, phase };
+        });
+        setAscendedNovae(novae);
+      } catch {
+        // silent
+      }
+    })();
+  }, []);
 
   // load the user's deterministic sigil from their anonymous_id
   useEffect(() => {
@@ -413,6 +458,30 @@ export default function SoulConstellation({
                 <Line x1={s.x - len * 0.7} y1={s.y + len * 0.7}
                       x2={s.x + len * 0.7} y2={s.y - len * 0.7}
                   stroke={GOLD} strokeWidth={0.4} strokeOpacity={0.4} />
+              </G>
+            );
+          })}
+
+          {/* ── Layer 4b: ASCENSION SUPERNOVAE — top activated hashes ── */}
+          {ascendedNovae.map((nv, i) => {
+            const haloR = nv.r * 3.2;
+            return (
+              <G key={`ascn-${i}`}>
+                {/* halo */}
+                <Circle cx={nv.x} cy={nv.y} r={haloR}
+                  fill={nv.color} fillOpacity={0.10} />
+                {/* core */}
+                <Circle cx={nv.x} cy={nv.y} r={nv.r}
+                  fill={nv.color} fillOpacity={0.85} />
+                {/* cross-rays scale with code frequency */}
+                {nv.r > 2.6 && (
+                  <>
+                    <Line x1={nv.x - nv.r * 3} y1={nv.y} x2={nv.x + nv.r * 3} y2={nv.y}
+                      stroke={nv.color} strokeWidth={0.4} strokeOpacity={0.45} />
+                    <Line x1={nv.x} y1={nv.y - nv.r * 3} x2={nv.x} y2={nv.y + nv.r * 3}
+                      stroke={nv.color} strokeWidth={0.4} strokeOpacity={0.45} />
+                  </>
+                )}
               </G>
             );
           })}
