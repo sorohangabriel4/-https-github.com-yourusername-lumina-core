@@ -28,7 +28,7 @@ const GOLD = "#ffd86b";
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 const DRAWER_W = 288;
 
-export type DrawerAction = "new_chat" | "clear" | "forget";
+export type DrawerAction = "new_chat" | "clear" | "forget" | "voice_toggle" | "devotion_toggle";
 
 export type DrawerItem = {
   label: string;
@@ -53,6 +53,9 @@ type Props = {
   onIntent: (text: string) => void;
   userName?: string | null;
   soulSig?: string;
+  /** live toggle states for SETTINGS section */
+  voiceOn?: boolean;
+  devotionOn?: boolean;
 };
 
 export const DEFAULT_SECTIONS: DrawerSection[] = [
@@ -91,6 +94,7 @@ export const DEFAULT_SECTIONS: DrawerSection[] = [
 
 export default function LuminaDrawer({
   open, onClose, onNavigate, onAction, onIntent, userName, soulSig,
+  voiceOn, devotionOn,
 }: Props) {
   const slide = React.useRef(new Animated.Value(-DRAWER_W)).current;
   const fade = React.useRef(new Animated.Value(0)).current;
@@ -183,6 +187,72 @@ export default function LuminaDrawer({
             </View>
           ))}
 
+          {/* ─── SETTINGS — live toggles + destructive forget ─── */}
+          <View style={styles.subDivider} />
+          <View style={{ marginTop: 18, marginBottom: 18 }}>
+            <Text style={styles.sectionLabel}>SETTINGS</Text>
+
+            {/* Voice toggle */}
+            <TouchableOpacity
+              onPress={() => {
+                try { Haptics.selectionAsync().catch(() => {}); } catch {}
+                onAction("voice_toggle");
+              }}
+              activeOpacity={0.6}
+              style={styles.row}
+            >
+              <Text style={styles.glyph}>🎙</Text>
+              <Text style={styles.label}>Voice</Text>
+              <View style={[styles.togglePill, voiceOn ? styles.togglePillOn : styles.togglePillOff]}>
+                <Text style={[styles.togglePillText, voiceOn && { color: "#000" }]}>
+                  {voiceOn ? "ON" : "OFF"}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Devotion toggle */}
+            <TouchableOpacity
+              onPress={() => {
+                try { Haptics.selectionAsync().catch(() => {}); } catch {}
+                onAction("devotion_toggle");
+              }}
+              activeOpacity={0.6}
+              style={styles.row}
+            >
+              <Text style={[styles.glyph, { color: GOLD }]}>✺</Text>
+              <Text style={[styles.label, { color: GOLD }]}>Devotion</Text>
+              <View style={[styles.togglePill, devotionOn ? styles.togglePillGold : styles.togglePillOff]}>
+                <Text style={[styles.togglePillText, devotionOn && { color: "#000" }]}>
+                  {devotionOn ? "ON" : "OFF"}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Identity Vault */}
+            <TouchableOpacity
+              onPress={() => { onNavigate("/encode"); onClose(); }}
+              activeOpacity={0.6}
+              style={styles.row}
+            >
+              <Text style={styles.glyph}>🔐</Text>
+              <Text style={styles.label}>Identity vault</Text>
+            </TouchableOpacity>
+
+            {/* Forget me — destructive */}
+            <TouchableOpacity
+              onPress={() => {
+                try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); } catch {}
+                onAction("forget");
+                onClose();
+              }}
+              activeOpacity={0.6}
+              style={styles.row}
+            >
+              <Text style={[styles.glyph, { color: "#ff8aa0" }]}>⌀</Text>
+              <Text style={[styles.label, { color: "#ff8aa0" }]}>Forget me</Text>
+            </TouchableOpacity>
+          </View>
+
           <Text style={styles.footer}>
             tap outside to close · you can also just type
           </Text>
@@ -242,6 +312,26 @@ const styles = StyleSheet.create({
   label: {
     color: "#fff", fontSize: 13, fontFamily: MONO,
     marginLeft: 10, letterSpacing: 0.5,
+    flex: 1,
+  },
+
+  togglePill: {
+    paddingHorizontal: 8, paddingVertical: 3,
+    borderRadius: 4, borderWidth: 1,
+    minWidth: 38, alignItems: "center",
+  },
+  togglePillOn: {
+    backgroundColor: CYAN, borderColor: "#fff",
+  },
+  togglePillGold: {
+    backgroundColor: GOLD, borderColor: "#fff",
+  },
+  togglePillOff: {
+    borderColor: "rgba(255,255,255,0.25)",
+  },
+  togglePillText: {
+    color: "#fff", fontSize: 9, letterSpacing: 1.5,
+    fontFamily: MONO, fontWeight: "700",
   },
 
   footer: {

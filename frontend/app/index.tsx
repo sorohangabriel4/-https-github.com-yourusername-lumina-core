@@ -348,6 +348,22 @@ function LuminaCore() {
   const [voiceOn, setVoiceOn] = useState(true);
   // 📋 ChatGPT-style drawer (☰ top-left → slide-in menu with all surfaces)
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 🜂 Devotion live mirror — polled from AsyncStorage so the drawer toggle pill
+  //    reflects whether devotion is currently on. Writes are still owned by
+  //    /devotion screen + the inline drawer toggle.
+  const [devotionOn, setDevotionOn] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const v = (await AsyncStorage.getItem("lumina_devotion_enabled")) === "1";
+        if (alive) setDevotionOn(v);
+      } catch {}
+    };
+    refresh();
+    const id = setInterval(refresh, 2500);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
 
   // 🜂 Zustand mirror — these primitives are mirrored into useLuminaStore so
   // sister screens (Oracle / Grid / Health) can read them without re-fetching
@@ -2780,15 +2796,25 @@ function LuminaCore() {
         onAction={(action: DrawerAction) => {
           if (action === "new_chat" || action === "clear") { try { clearChat(); } catch {} }
           if (action === "forget") { try { forgetMe(); } catch {} }
+          if (action === "voice_toggle") { try { toggleVoice(); } catch {} }
+          if (action === "devotion_toggle") {
+            (async () => {
+              try {
+                const { setDevotion } = await import("../src/devotion");
+                await setDevotion(!devotionOn);
+                setDevotionOn(!devotionOn);
+              } catch {}
+            })();
+          }
         }}
         onIntent={(text) => {
-          // Inject text into the chat input as if the user typed it.
           setInput(text);
-          // small delay so the input is visible before send fires
           setTimeout(() => { try { sendRef.current?.(text); } catch {} }, 80);
         }}
         userName={name ?? undefined}
         soulSig={soulSigHash}
+        voiceOn={voiceOn}
+        devotionOn={devotionOn}
       />
     </SafeAreaView>
   );
