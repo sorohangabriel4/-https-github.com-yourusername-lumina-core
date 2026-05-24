@@ -353,11 +353,22 @@ function LuminaCore() {
   // 📱 keyboardUp — when the soft keyboard is visible, hide the hamburger
   //    and the edge-swipe zone so they don't crowd the input area.
   const [keyboardUp, setKeyboardUp] = useState(false);
+  // 🌬 hamburgerFade — smooth opacity 1↔0 driven by keyboardUp so the
+  //    hamburger doesn't pop in/out. 180ms ease.
+  const hamburgerFade = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardUp(true));
     const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardUp(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
+  useEffect(() => {
+    Animated.timing(hamburgerFade, {
+      toValue: keyboardUp ? 0 : 1,
+      duration: 180,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [keyboardUp, hamburgerFade]);
 
   // 👆 Swipe-from-edge gesture to open the drawer (classic iOS/ChatGPT).
   //    A 20px invisible strip lives along the left edge; a horizontal pan
@@ -2789,26 +2800,34 @@ function LuminaCore() {
 
       {/* 👆 Invisible edge-swipe zone — 20px strip on the left.
           Drag right from here to open the drawer. Native iOS / ChatGPT vibe.
-          Hidden while keyboard is up so it doesn't fight with input area. */}
-      {!keyboardUp && (
-        <View
-          {...edgePan.panHandlers}
-          pointerEvents={drawerOpen ? "none" : "auto"}
-          style={{
-            position: "absolute",
-            top: 0, bottom: 0, left: 0,
-            width: 20,
-            zIndex: 6,
-            backgroundColor: "transparent",
-          }}
-          accessibilityRole="adjustable"
-          accessibilityLabel="Swipe right to open menu"
-        />
-      )}
+          Fades out alongside the hamburger when keyboard is up. */}
+      <Animated.View
+        {...edgePan.panHandlers}
+        pointerEvents={drawerOpen || keyboardUp ? "none" : "auto"}
+        style={{
+          position: "absolute",
+          top: 0, bottom: 0, left: 0,
+          width: 20,
+          zIndex: 6,
+          backgroundColor: "transparent",
+          opacity: hamburgerFade,
+        }}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Swipe right to open menu"
+      />
 
       {/* ☰ ChatGPT-style menu button — top-left, opens drawer with every surface.
-          Auto-hides while the soft keyboard is up. */}
-      {!keyboardUp && (
+          Smooth fade-out while the soft keyboard is up (180ms cubic ease). */}
+      <Animated.View
+        pointerEvents={keyboardUp ? "none" : "auto"}
+        style={{
+          position: "absolute",
+          top: Platform.OS === "ios" ? 56 : 24,
+          left: 16,
+          opacity: hamburgerFade,
+          zIndex: 5,
+        }}
+      >
         <TouchableOpacity
           onPress={() => {
             try { Haptics.selectionAsync().catch(() => {}); } catch {}
@@ -2817,15 +2836,11 @@ function LuminaCore() {
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityLabel="Open menu"
           style={{
-            position: "absolute",
-            top: Platform.OS === "ios" ? 56 : 24,
-            left: 16,
             width: 36, height: 36,
             alignItems: "center", justifyContent: "center",
             borderRadius: 8,
             backgroundColor: "rgba(0,0,0,0.4)",
             borderWidth: 1, borderColor: "rgba(0,255,255,0.25)",
-            zIndex: 5,
           }}
         >
           <Text style={{
@@ -2835,7 +2850,7 @@ function LuminaCore() {
             lineHeight: 18,
           }}>☰</Text>
         </TouchableOpacity>
-      )}
+      </Animated.View>
 
       {/* ChatGPT-style drawer — slides in from the left with all surfaces */}
       <LuminaDrawer
