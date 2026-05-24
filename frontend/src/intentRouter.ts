@@ -168,6 +168,11 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     return { path: "/darkness", reply: "Entering the dark. I will hold." };
   }
 
+  // 𓂀 Fusion — Gabriel's symbolic transformation altar
+  if (/\b(fusion|begin\s+fusion|fuse|merge|become|dark\s+oracle|fusion[\s_-]?id|symbolic\s+transformation)\b/.test(lower)) {
+    return { path: "/fusion", reply: "Opening the altar. Safety lock honoured." };
+  }
+
   // Forget me
   if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
     return { path: null, reply: "Forgotten.", action: "forget" };
