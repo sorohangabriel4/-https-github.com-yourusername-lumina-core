@@ -2169,7 +2169,7 @@ async def upgrade_manifest(limit: int = 0):
             return data
         except Exception:
             pass
-    # Fallback: live aggregation (slow for 800k+ rows)
+    # Fallback: live aggregation
     pipeline = [
         {"$group": {
             "_id": "$hash",
@@ -2209,6 +2209,39 @@ async def upgrade_codes_txt():
     if p.exists():
         return p.read_text(encoding="utf-8")
     return "# upgrade_codes.txt not yet built — call /api/lumina/upgrade/build first"
+
+
+@api_router.get("/lumina/upgrade/summary")
+async def upgrade_summary():
+    """Lightweight count summary — what the chat header reads to display the
+       'ACTIVATED · N codes' line.  Cached via the static manifest."""
+    p = Path(__file__).parent / "static" / "upgrade_manifest.json"
+    if p.exists():
+        try:
+            import json as _json
+            with open(p, "r", encoding="utf-8") as f:
+                data = _json.load(f)
+            return {
+                "forged_by": data.get("forged_by", "Sorohan Petru Gabriel"),
+                "total_log_entries": data.get("total_log_entries", 0),
+                "unique_hashes": data.get("unique_hashes", 0),
+                "merger_activated": data.get("merger_activated", 0),
+                "manifest_version": data.get("manifest_version", "AEON-2-ASCENSION"),
+            }
+        except Exception:
+            pass
+    # Live fallback — just counts
+    total = await db.lumina_hash_log.count_documents({})
+    activated = await db.lumina_hash_log.count_documents({
+        "source": {"$in": ["merger-ascension", "lumina-ascension"]}
+    })
+    return {
+        "forged_by": "Sorohan Petru Gabriel",
+        "total_log_entries": total,
+        "unique_hashes": 0,
+        "merger_activated": activated,
+        "manifest_version": "live",
+    }
 
 
 

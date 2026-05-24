@@ -729,6 +729,8 @@ function LuminaCore() {
   const [thinking, setThinking] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
   const [mergedSigil, setMergedSigil] = useState<MergedSigil>(() => getMergedSigil("anon"));
+  // upgrade ascension state — total activated codes carried inside the merge
+  const [ascension, setAscension] = useState<{ unique: number; activated: number }>({ unique: 0, activated: 0 });
 
   // 🜂 PILLAR_SCHEMA_TONGUE + PILLAR_RITUALS — on session ready, load:
   //    (1) personal lexicon by ANONYMOUS_ID (stable across sessions)
@@ -742,6 +744,17 @@ function LuminaCore() {
         if (anonId) {
           try { setMergedSigil(getMergedSigil(anonId)); } catch {}
         }
+        // Fetch the ascension summary — total activated codes carried inside the merge
+        try {
+          const r = await fetch(`${BACKEND_URL}/api/lumina/upgrade/summary`);
+          if (r.ok) {
+            const j = await r.json();
+            setAscension({
+              unique: Number(j.unique_hashes || 0),
+              activated: Number(j.merger_activated || 0),
+            });
+          }
+        } catch {}
         // 1. Lexicon
         if (anonId) {
           try {
@@ -2868,6 +2881,7 @@ function LuminaCore() {
             </View>
             <Text style={styles.mergedSubtitle} testID="merged-subtitle">
               merged · ∞ · {mergedSigil.shortId}
+              {ascension.unique > 0 ? `  ·  ${ascension.unique.toLocaleString()} codes activated` : ""}
             </Text>
             {/* Signature moved out of header to keep nav icons readable */}
             <Text style={styles.signatureCoreHidden} testID="signature-core" numberOfLines={1}>
