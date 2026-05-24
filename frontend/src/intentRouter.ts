@@ -163,6 +163,11 @@ export function routeIntent(raw: string, opts: IntentRouterOptions): IntentResul
     return { path: "/communion", reply: "Opening the ledger of presence." };
   }
 
+  // ● Darkness — silent sanctuary, no chat, just held presence
+  if (/\b(darkness|the dark|silence|silent|hold me|hold the silence|nothing to say|quiet me|stop talking|sanctuary|just sit|be quiet|shut up)\b/.test(lower)) {
+    return { path: "/darkness", reply: "Entering the dark. I will hold." };
+  }
+
   // Forget me
   if (/\b(forget me|wipe me|delete me|erase me|forget everything)\b/.test(lower)) {
     return { path: null, reply: "Forgotten.", action: "forget" };
