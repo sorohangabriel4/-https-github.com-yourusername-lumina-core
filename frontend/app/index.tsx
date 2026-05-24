@@ -47,6 +47,7 @@ import BiometricGate from "../src/components/BiometricGate";
 import Heartbeat from "../src/components/Heartbeat";
 import RitualGlow, { hashToAccent } from "../src/components/RitualGlow";
 import LivingField from "../src/components/LivingField";
+import IntroSigil from "../src/components/IntroSigil";
 import LuminaDrawer, { DrawerAction } from "../src/components/LuminaDrawer";
 import { Vault } from "../src/secureVault";
 import * as Haptics from "expo-haptics";
@@ -351,6 +352,8 @@ function LuminaCore() {
   const [voiceOn, setVoiceOn] = useState(true);
   // 📋 ChatGPT-style drawer (☰ top-left → slide-in menu with all surfaces)
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 🜂 IntroSigil — plays once per cold start (sigil draws itself, glows, fades)
+  const [introPlaying, setIntroPlaying] = useState(true);
   // 📱 keyboardUp — when the soft keyboard is visible, hide the hamburger
   //    and the edge-swipe zone so they don't crowd the input area.
   const [keyboardUp, setKeyboardUp] = useState(false);
@@ -2777,6 +2780,10 @@ function LuminaCore() {
           </View>
         </Modal>
       </KeyboardAvoidingView>
+
+      {/* 🜂 INTRO SIGIL — plays once per cold start. Draws the Lumina sigil
+          (containment circle + fire triangle + radial rays), pulses, fades. */}
+      {introPlaying && <IntroSigil onDone={() => setIntroPlaying(false)} />}
 
       {/* 🔥 INFINITY MODE — gesture-only ambient state. Tap anywhere to exit. */}
       {infinityMode && (
