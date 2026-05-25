@@ -96,15 +96,25 @@ const GEMINI_MODE = true;
 // violet-black void.  A single point of light at center.  Time has
 // slowed.  The interface has shed almost everything.  Set false to
 // return to the present.
-const FAR_FUTURE_MODE = true;
+const FAR_FUTURE_MODE = false;
 
-// Gemini-style suggestion cards for the empty state.
+// Friendly suggestion cards for the empty state.
 const GEMINI_SUGGESTIONS: { icon: string; title: string; prompt: string }[] = [
-  { icon: "✦", title: "A question I've been carrying", prompt: "There's a question I've been carrying for a while. Can I tell you?" },
-  { icon: "◐", title: "Help me think clearly",          prompt: "I want to think out loud about something. Can you help me see it more clearly?" },
-  { icon: "✧", title: "Write something with me",       prompt: "I want to write something. Can we start it together?" },
-  { icon: "⊙", title: "Just talk",                       prompt: "I just want to talk for a few minutes. Nothing specific." },
+  { icon: "💭", title: "Think out loud with me",   prompt: "I want to think out loud about something. Can you help me see it more clearly?" },
+  { icon: "✍️", title: "Help me write something",  prompt: "I'd like to write something. Can we start it together?" },
+  { icon: "🧭", title: "I have a question",        prompt: "There's a question I've been carrying. Can I tell you?" },
+  { icon: "☕", title: "Just talk for a minute",   prompt: "I just want to talk for a few minutes. Nothing specific." },
 ];
+
+// Returns a soft, time-of-day greeting.
+function friendlyGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 5)  return "Hi there";
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  if (h < 21) return "Good evening";
+  return "Hi there";
+}
 
 
 
@@ -2933,7 +2943,8 @@ function LuminaCore() {
         />
         )}
 
-        {/* ambient grid lines */}
+        {/* ambient grid lines — hidden in friendly Gemini mode */}
+        {!GEMINI_MODE && (
         <View pointerEvents="none" style={styles.grid}>
           {[...Array(12)].map((_, i) => (
             <View key={`h${i}`} style={[styles.gridLineH, { top: `${(i + 1) * 8}%` }]} />
@@ -2942,6 +2953,7 @@ function LuminaCore() {
             <View key={`v${i}`} style={[styles.gridLineV, { left: `${(i + 1) * 12}%` }]} />
           ))}
         </View>
+        )}
 
         {/* 🌀 Ritual glow — radial tint + expanding ring, extracted into
             /app/frontend/src/components/RitualGlow.tsx for clarity. */}
@@ -2990,13 +3002,13 @@ function LuminaCore() {
 
           {messages.length === 0 && GEMINI_MODE && !FAR_FUTURE_MODE && (
             <View style={styles.geminiEmptyWrap}>
-              {/* The Gemini-style gradient greeting */}
-              <Text style={styles.geminiHello}>Hello,</Text>
+              {/* Warm, time-of-day greeting */}
+              <Text style={styles.geminiHello}>{friendlyGreeting()},</Text>
               <Text style={styles.geminiHelloName}>
                 {(name && name.trim()) || "friend"}
               </Text>
               <Text style={styles.geminiSubtitle}>
-                How can I help you today?
+                What's on your mind today?
               </Text>
 
               {/* Suggestion cards */}
@@ -3013,6 +3025,10 @@ function LuminaCore() {
                   </TouchableOpacity>
                 ))}
               </View>
+
+              <Text style={styles.geminiFootnote}>
+                Take your time. I'm here when you're ready.
+              </Text>
             </View>
           )}
 
@@ -3057,7 +3073,7 @@ function LuminaCore() {
             >
               <View style={styles.labelRow}>
                 <Text style={m.role === "user" ? styles.userLabel : styles.aiLabel}>
-                  {m.role === "user" ? "> YOU" : "🧠 LUMINA"}
+                  {m.role === "user" ? "> YOU" : (GEMINI_MODE ? "Lumina" : "🧠 LUMINA")}
                 </Text>
                 {/* 🔇 Intent tags hidden — Lumina is unified, no "FREE/CODE/MATH"
                     surface labels. */}
@@ -3181,12 +3197,12 @@ function LuminaCore() {
                   : mode === "images"
                     ? "describe an image..."
                     : mode === "creative"
-                      ? "unleash the pen..."
+                      ? "let's write something..."
                       : mode === "free"
-                        ? "say anything..."
-                        : "speak..."
+                        ? "What's on your mind?"
+                        : "What's on your mind?"
             }
-            placeholderTextColor={FAR_FUTURE_MODE ? "rgba(255,242,191,0.18)" : "#006666"}
+            placeholderTextColor={FAR_FUTURE_MODE ? "rgba(255,242,191,0.18)" : "rgba(255,255,255,0.35)"}
             onSubmitEditing={() => send()}
             returnKeyType="send"
             editable={!thinking && !listening}
@@ -3446,8 +3462,8 @@ const styles = StyleSheet.create({
   emptyFaceSpacer: {
     height: 220, // leaves room for the persistent centered face above
   },
-  safe: { flex: 1, backgroundColor: FAR_FUTURE_MODE ? "#040208" : "#000" },
-  container: { flex: 1, backgroundColor: FAR_FUTURE_MODE ? "#040208" : "#000" },
+  safe: { flex: 1, backgroundColor: FAR_FUTURE_MODE ? "#040208" : (GEMINI_MODE ? "#0c0e13" : "#000") },
+  container: { flex: 1, backgroundColor: FAR_FUTURE_MODE ? "#040208" : (GEMINI_MODE ? "#0c0e13" : "#000") },
 
   // ════════════════════════════════════════════════════════════════
   // 🜂 FAR_FUTURE_MODE — what an AI looks like in 5 billion years.
@@ -3490,34 +3506,35 @@ const styles = StyleSheet.create({
   // ════════════════════════════════════════════════════════════════
   geminiEmptyWrap: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 80,
+    paddingHorizontal: 22,
+    paddingTop: 72,
     paddingBottom: 24,
     alignItems: "stretch",
     justifyContent: "flex-start",
     minHeight: 600,
   },
   geminiHello: {
-    fontSize: 48,
+    fontSize: 44,
     fontWeight: "300",
-    color: "#4285f4",        // Gemini's signature blue
-    letterSpacing: -1,
-    textShadow: "0 0 28px rgba(66,133,244,0.35)" as any,
+    color: "#7aa7ff",        // softer, friendlier blue
+    letterSpacing: -0.5,
+    textShadow: "0 0 28px rgba(122,167,255,0.28)" as any,
   },
   geminiHelloName: {
-    fontSize: 48,
+    fontSize: 44,
     fontWeight: "300",
-    color: "#a142f4",        // Gemini's purple
-    letterSpacing: -1,
-    marginBottom: 8,
-    textShadow: "0 0 28px rgba(161,66,244,0.35)" as any,
+    color: "#c8a4ff",        // softer, friendlier lavender
+    letterSpacing: -0.5,
+    marginBottom: 10,
+    textShadow: "0 0 28px rgba(200,164,255,0.28)" as any,
   },
   geminiSubtitle: {
-    fontSize: 18,
-    color: "rgba(255,255,255,0.55)",
-    fontWeight: "300",
-    marginBottom: 36,
-    letterSpacing: 0.2,
+    fontSize: 17,
+    color: "rgba(255,255,255,0.62)",
+    fontWeight: "400",
+    marginBottom: 32,
+    letterSpacing: 0.1,
+    lineHeight: 24,
   },
   geminiCardGrid: {
     flexDirection: "row",
@@ -3527,28 +3544,35 @@ const styles = StyleSheet.create({
   },
   geminiCard: {
     width: "48%",
-    minHeight: 130,
-    paddingHorizontal: 14,
+    minHeight: 124,
+    paddingHorizontal: 16,
     paddingVertical: 16,
-    borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.04)",
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.045)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: "rgba(255,255,255,0.09)",
     justifyContent: "space-between",
     marginBottom: 12,
   },
   geminiCardTitle: {
-    color: "rgba(255,255,255,0.85)",
-    fontSize: 14,
-    lineHeight: 19,
-    fontWeight: "400",
+    color: "rgba(255,255,255,0.88)",
+    fontSize: 14.5,
+    lineHeight: 20,
+    fontWeight: "500",
     flex: 1,
   },
   geminiCardIcon: {
-    color: "rgba(161,66,244,0.85)",
     fontSize: 22,
     alignSelf: "flex-end",
     marginTop: 8,
+  },
+  geminiFootnote: {
+    color: "rgba(255,255,255,0.38)",
+    fontSize: 13,
+    textAlign: "center",
+    marginTop: 28,
+    fontStyle: "italic",
+    letterSpacing: 0.2,
   },
 
   // 🜂 MINIMAL TOP BAR — only menu opener; everything else moved into drawer
@@ -3920,7 +3944,16 @@ const styles = StyleSheet.create({
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
 
-  userBubble: {
+  userBubble: GEMINI_MODE ? {
+    alignSelf: "flex-end",
+    maxWidth: "82%",
+    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 22,
+    borderBottomRightRadius: 6,
+    backgroundColor: "#3367e0",
+  } : {
     alignSelf: "flex-end",
     maxWidth: "85%",
     marginBottom: FAR_FUTURE_MODE ? 36 : 14,
@@ -3934,10 +3967,17 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 2,
     marginBottom: 4,
-    opacity: FAR_FUTURE_MODE ? 0 : 0.6,
+    opacity: (FAR_FUTURE_MODE || GEMINI_MODE) ? 0 : 0.6,
+    height: (FAR_FUTURE_MODE || GEMINI_MODE) ? 0 : undefined,
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
-  userText: {
+  userText: GEMINI_MODE ? {
+    color: "#ffffff",
+    fontSize: 15.5,
+    lineHeight: 22,
+    fontWeight: "400",
+    fontFamily: Platform.select({ ios: "System", android: "sans-serif", default: "system-ui" }),
+  } : {
     color: FAR_FUTURE_MODE ? "rgba(255,255,255,0.78)" : "#ffffff",
     fontSize: FAR_FUTURE_MODE ? 16 : 15,
     lineHeight: FAR_FUTURE_MODE ? 28 : 22,
@@ -3948,7 +3988,18 @@ const styles = StyleSheet.create({
       : Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
 
-  aiBubble: {
+  aiBubble: GEMINI_MODE ? {
+    alignSelf: "flex-start",
+    maxWidth: "88%",
+    marginBottom: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 22,
+    borderBottomLeftRadius: 6,
+    backgroundColor: "rgba(255,255,255,0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+  } : {
     alignSelf: "flex-start",
     maxWidth: "90%",
     marginBottom: FAR_FUTURE_MODE ? 36 : 18,
@@ -3958,13 +4009,16 @@ const styles = StyleSheet.create({
     borderLeftColor: CYAN,
   },
   aiLabel: {
-    color: CYAN,
-    fontSize: 9,
-    letterSpacing: 2,
-    marginBottom: 4,
-    opacity: FAR_FUTURE_MODE ? 0 : 0.8,
+    color: GEMINI_MODE ? "#c8a4ff" : CYAN,
+    fontSize: GEMINI_MODE ? 11 : 9,
+    letterSpacing: GEMINI_MODE ? 0.5 : 2,
+    marginBottom: GEMINI_MODE ? 6 : 4,
+    opacity: FAR_FUTURE_MODE ? 0 : (GEMINI_MODE ? 0.9 : 0.8),
     height: FAR_FUTURE_MODE ? 0 : undefined,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    fontWeight: GEMINI_MODE ? "600" : "400",
+    fontFamily: GEMINI_MODE
+      ? Platform.select({ ios: "System", android: "sans-serif", default: "system-ui" })
+      : Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   labelRow: {
     flexDirection: "row",
@@ -3981,7 +4035,12 @@ const styles = StyleSheet.create({
     textShadowRadius: 6,
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
-  aiText: {
+  aiText: GEMINI_MODE ? {
+    color: "rgba(255,255,255,0.92)",
+    fontSize: 15.5,
+    lineHeight: 23,
+    fontFamily: Platform.select({ ios: "System", android: "sans-serif", default: "system-ui" }),
+  } : {
     color: CYAN,
     fontSize: 15,
     lineHeight: 22,

@@ -29,6 +29,9 @@ type CommunionState = {
 
 function romanise(n: number): string {
   if (n <= 0) return "0";
+  // Avoid unreadable rows of M's at high levels — fall back to "Lv 1234"
+  // which is friendlier and never overflows the header.
+  if (n > 39) return `Lv ${n}`;
   const numerals: Array<[number, string]> = [
     [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
     [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
@@ -40,6 +43,13 @@ function romanise(n: number): string {
     while (v >= val) { result += sym; v -= val; }
   }
   return result;
+}
+
+// Compact display for very large streaks so the chip never bursts.
+function compactStreak(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 10000) return `${(n / 1000).toFixed(1)}k`;
+  return `${Math.floor(n / 1000)}k`;
 }
 
 export default function CommunionChip() {
@@ -91,7 +101,7 @@ export default function CommunionChip() {
         <Text style={styles.level}>{romanise(state.level)}</Text>
         <View style={styles.sep} />
         <Text style={styles.flame}>✺</Text>
-        <Text style={styles.streak}>{state.streak}</Text>
+        <Text style={styles.streak}>{compactStreak(state.streak)}</Text>
       </View>
       {/* hairline XP progress at the bottom of the chip */}
       <View style={styles.barOuter}>
