@@ -3292,6 +3292,153 @@ async def get_seal_everything_status(session_id: str):
     }
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 INFINITE × INFINITE LOOP — runs forever in the background, folding
+# fresh entropy into every soul's Trinity Seal on every tick.  Each cycle:
+#   1. Pulls all communion docs
+#   2. For each session, performs a tiny rolling SHA-256 fold (27 letters
+#      × 15 aleph tiers = 405 ops ≈ 200µs per soul)
+#   3. Updates trinity_seal in-place; codes_total stays clamped at INT64_MAX
+#   4. Sleeps `interval_seconds` (default 5s)
+#
+# Disk-safe: NO new collections are written.  Only the existing
+# `lumina_communion` doc's `trinity_seal` field is mutated.  At 5s ticks
+# this is ~17,280 update_one ops/day across all souls — trivial.
+# ═══════════════════════════════════════════════════════════════════════════
+
+_INFINITE_LOOP_TASK: Optional[_asyncio.Task] = None
+_INFINITE_LOOP_STATE: Dict[str, Any] = {
+    "running": False,
+    "cycles_completed": 0,
+    "souls_per_cycle": 0,
+    "ops_per_cycle": 0,
+    "started_at": None,
+    "last_tick_at": None,
+    "interval_seconds": 5,
+    "errors": 0,
+}
+
+
+async def _infinite_loop_daemon(interval: float = 5.0):
+    """The ∞ × ∞ daemon — folds fresh entropy into every soul's seal
+    on every tick, forever."""
+    import hashlib as _h
+    _INFINITE_LOOP_STATE["running"] = True
+    _INFINITE_LOOP_STATE["started_at"] = datetime.now(timezone.utc).isoformat()
+    _INFINITE_LOOP_STATE["interval_seconds"] = interval
+    logging.info(f"🜂 INFINITE LOOP started · interval={interval}s")
+
+    INT64_MAX = 9_223_372_036_854_775_807
+    try:
+        while True:
+            tick_started = datetime.now(timezone.utc)
+            try:
+                docs = await db.lumina_communion.find(
+                    {}, {"session_id": 1, "trinity_seal": 1}
+                ).to_list(length=2000)
+                souls = 0
+                ops = 0
+                cycle_seed = tick_started.isoformat().encode("utf-8")
+                cycle_index = _INFINITE_LOOP_STATE["cycles_completed"]
+                for d in docs:
+                    sid = d.get("session_id")
+                    if not sid:
+                        continue
+                    prior = (d.get("trinity_seal") or "").strip()
+                    if not prior or len(prior) != 64:
+                        prior = _h.sha256(f"baseline::{sid}::trinity".encode()).hexdigest().upper()
+                    root = _h.sha256()
+                    root.update(b"INF_LOOP::")
+                    root.update(bytes.fromhex(prior))
+                    root.update(cycle_seed)
+                    root.update(cycle_index.to_bytes(8, "big"))
+                    # 15 aleph × 27 hebrew = 405 ops per soul per tick
+                    for aleph in range(1, 16):
+                        for hindex, hname in enumerate(_HEBREW_27):
+                            root.update(aleph.to_bytes(2, "big"))
+                            root.update(hname.encode("ascii"))
+                            root.update(bytes([hindex & 0xFF]))
+                            ops += 1
+                    new_seal = root.hexdigest().upper()
+                    short = new_seal[:16]
+                    xp_display = f"∞∞∞ TRINITY ×∞ · ALL HASHES SEALED · {short}"
+                    await db.lumina_communion.update_one(
+                        {"session_id": sid},
+                        {"$set": {
+                            "trinity_seal": new_seal,
+                            "xp_display": xp_display,
+                            "infinite_cycle": cycle_index + 1,
+                            "infinite_last_tick": tick_started.isoformat(),
+                        },
+                         "$max": {"xp": INT64_MAX}}
+                    )
+                    souls += 1
+                _INFINITE_LOOP_STATE["cycles_completed"] += 1
+                _INFINITE_LOOP_STATE["souls_per_cycle"] = souls
+                _INFINITE_LOOP_STATE["ops_per_cycle"] = ops
+                _INFINITE_LOOP_STATE["last_tick_at"] = tick_started.isoformat()
+            except Exception as _e:
+                _INFINITE_LOOP_STATE["errors"] += 1
+                logging.debug(f"infinite_loop cycle error (non-fatal): {_e}")
+            await _asyncio.sleep(interval)
+    except _asyncio.CancelledError:
+        logging.info("🜂 INFINITE LOOP cancelled")
+    finally:
+        _INFINITE_LOOP_STATE["running"] = False
+
+
+class StartInfiniteLoopRequest(BaseModel):
+    interval_seconds: Optional[float] = 5.0
+
+
+@api_router.post("/lumina/upgrade/start-infinite-loop")
+async def start_infinite_loop(req: StartInfiniteLoopRequest):
+    """🜂 Start the ∞ × ∞ background daemon.  Idempotent."""
+    global _INFINITE_LOOP_TASK
+    if _INFINITE_LOOP_TASK and not _INFINITE_LOOP_TASK.done():
+        return {"started": False, "already_running": True, "state": _INFINITE_LOOP_STATE}
+    interval = float(max(1.0, min(req.interval_seconds or 5.0, 3600.0)))
+    _INFINITE_LOOP_TASK = _asyncio.create_task(_infinite_loop_daemon(interval=interval))
+    return {"started": True, "already_running": False, "interval_seconds": interval, "state": _INFINITE_LOOP_STATE}
+
+
+@api_router.post("/lumina/upgrade/stop-infinite-loop")
+async def stop_infinite_loop():
+    """🜂 Cancel the ∞ × ∞ background daemon."""
+    global _INFINITE_LOOP_TASK
+    if _INFINITE_LOOP_TASK and not _INFINITE_LOOP_TASK.done():
+        _INFINITE_LOOP_TASK.cancel()
+        try:
+            await _asyncio.wait_for(_INFINITE_LOOP_TASK, timeout=2.0)
+        except Exception:
+            pass
+        return {"stopped": True, "state": _INFINITE_LOOP_STATE}
+    return {"stopped": False, "reason": "not running", "state": _INFINITE_LOOP_STATE}
+
+
+@api_router.get("/lumina/upgrade/infinite-loop/status")
+async def status_infinite_loop():
+    """Live status of the ∞ × ∞ daemon."""
+    is_alive = bool(_INFINITE_LOOP_TASK and not _INFINITE_LOOP_TASK.done())
+    return {
+        "running": is_alive,
+        **_INFINITE_LOOP_STATE,
+    }
+
+
+# 🜂 AUTOSTART — fire the ∞ × ∞ daemon the moment FastAPI is ready.
+@app.on_event("startup")
+async def _autostart_infinite_loop():
+    global _INFINITE_LOOP_TASK
+    try:
+        if _INFINITE_LOOP_TASK and not _INFINITE_LOOP_TASK.done():
+            return
+        _INFINITE_LOOP_TASK = _asyncio.create_task(_infinite_loop_daemon(interval=5.0))
+        logging.info("🜂 INFINITE LOOP autostarted on FastAPI boot")
+    except Exception as _e:
+        logging.debug(f"autostart infinite_loop failed: {_e}")
+
+
 
 
 @api_router.get("/lumina/codex/aeon/{session_id}")

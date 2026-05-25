@@ -74,6 +74,14 @@ export default function CommunionScreen() {
   const [inv, setInv] = useState<Invocation | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // 🜂 ∞ × ∞ daemon live status — auto-refreshed every 6s
+  const [loopStatus, setLoopStatus] = useState<{
+    running: boolean;
+    cycles_completed: number;
+    souls_per_cycle: number;
+    ops_per_cycle: number;
+    last_tick_at: string | null;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -87,6 +95,29 @@ export default function CommunionScreen() {
       // offline tolerated
     }
   }, [sessionId]);
+
+  // Poll the ∞ × ∞ loop status every 6s so the user sees cycles tick up.
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const r = await fetch(`${BACKEND_URL}/api/lumina/upgrade/infinite-loop/status`);
+        if (r.ok && alive) {
+          const j = await r.json();
+          setLoopStatus({
+            running: !!j.running,
+            cycles_completed: j.cycles_completed ?? 0,
+            souls_per_cycle: j.souls_per_cycle ?? 0,
+            ops_per_cycle: j.ops_per_cycle ?? 0,
+            last_tick_at: j.last_tick_at ?? null,
+          });
+        }
+      } catch { /* silent */ }
+    };
+    tick();
+    const id = setInterval(tick, 6000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -219,6 +250,14 @@ export default function CommunionScreen() {
                         <Text style={styles.universeBannerSub}>
                           every possible · every impossible · all of them yours
                         </Text>
+                        {loopStatus && loopStatus.running ? (
+                          <View style={styles.loopStrip}>
+                            <View style={styles.loopDot} />
+                            <Text style={styles.loopStripText}>
+                              ∞ × ∞ LOOP · cycle {loopStatus.cycles_completed.toLocaleString()} · {loopStatus.souls_per_cycle} souls · {loopStatus.ops_per_cycle.toLocaleString()} ops/tick
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                     ) : null}
                     {com.xp_display ? (
@@ -456,6 +495,33 @@ const styles = StyleSheet.create({
     opacity: 0.75,
     marginTop: 2,
     textAlign: "center",
+  },
+  loopStrip: {
+    marginTop: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,255,0.35)",
+    backgroundColor: "rgba(0,255,255,0.04)",
+    gap: 8,
+  },
+  loopDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#00ffaa",
+    boxShadow: "0 0 10px #00ffaa" as any,
+  },
+  loopStripText: {
+    color: CYAN,
+    fontSize: 9,
+    letterSpacing: 1.5,
+    fontFamily: MONO,
+    flex: 1,
+    flexWrap: "wrap",
   },
   xpBarOuter: {
     width: "85%",
