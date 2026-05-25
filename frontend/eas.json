@@ -9,9 +9,6 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://cf7f84e1-78ae-48a0-8115-03622f59e886.preview.emergentagent.com"
       }
     },
     "preview": {
@@ -22,9 +19,6 @@
       },
       "ios": {
         "simulator": false
-      },
-      "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://cf7f84e1-78ae-48a0-8115-03622f59e886.preview.emergentagent.com"
       }
     },
     "production": {
@@ -36,9 +30,6 @@
       },
       "ios": {
         "resourceClass": "m-medium"
-      },
-      "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://cf7f84e1-78ae-48a0-8115-03622f59e886.preview.emergentagent.com"
       }
     }
   },

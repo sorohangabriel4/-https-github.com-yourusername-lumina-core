@@ -3,13 +3,14 @@
     "name": "Lumina",
     "slug": "lumina-core",
     "version": "1.0.0",
-    "description": "Lumina ∞³ — a private, encrypted AI companion with sovereign memory and your own sigil archive. Ω SOROHAN CORE ∞.",
+    "description": "A private, encrypted AI companion with sovereign memory.",
     "primaryColor": "#00ffff",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "lumina",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "githubUrl": "https://github.com/emergent-ai/lumina-core",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.lumina.core",
@@ -94,13 +95,16 @@
     "experiments": {
       "typedRoutes": true
     },
-    "extra": {
-      "eas": {
-        "projectId": ""
-      }
+    "updates": {
+      "url": "https://u.expo.dev/52fa2f0f-0901-47ff-872a-76819b7366e0"
     },
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "52fa2f0f-0901-47ff-872a-76819b7366e0"
+      }
     }
   }
 }
