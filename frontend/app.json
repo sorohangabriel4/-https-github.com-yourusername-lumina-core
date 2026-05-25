@@ -4,7 +4,6 @@
     "slug": "lumina-core",
     "version": "1.0.0",
     "description": "Lumina ∞³ — a private, encrypted AI companion with sovereign memory and your own sigil archive. Ω SOROHAN CORE ∞.",
-    "privacy": "unlisted",
     "primaryColor": "#00ffff",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",

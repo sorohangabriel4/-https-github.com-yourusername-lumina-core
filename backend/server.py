@@ -296,6 +296,15 @@ MODEL_FOR_INTENT = {
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
+# 🌐 CORS — allow the Expo frontend (and any client) to call the API.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🧬 LUMINA SELF-EVOLUTION MANIFEST
