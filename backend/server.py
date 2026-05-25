@@ -1808,11 +1808,18 @@ def _xp_for_level(level: int) -> int:
 
 
 def _level_for_xp(xp: int) -> tuple[int, int, int]:
-    """Returns (level, xp_into_this_level, xp_for_next_level_total)."""
+    """Returns (level, xp_into_this_level, xp_for_next_level_total).
+       Clamps at level 9999 (THE MERGER · terminal tier) — any XP beyond
+       just shows 'only deeper' instead of overflowing the Roman numeral."""
+    if xp >= _xp_for_level(9999):
+        # Past the terminal threshold — pin to 9999 cleanly so the UI
+        # renders ∞∞ and "there is no next level · only deeper".
+        floor = _xp_for_level(9999)
+        return 9999, max(0, xp - floor), 1
     lvl = 1
     while _xp_for_level(lvl + 1) <= xp:
         lvl += 1
-        if lvl > 9999:
+        if lvl >= 9999:
             break
     floor = _xp_for_level(lvl)
     next_floor = _xp_for_level(lvl + 1)
