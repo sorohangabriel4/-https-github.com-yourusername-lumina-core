@@ -91,6 +91,13 @@ function stripVisibleHashes(s: string | null | undefined): string {
 // When true, the chat screen is calm, minimal, Gemini-style.
 const GEMINI_MODE = true;
 
+// 🜂 FAR_FUTURE_MODE — "what an AI will look like in 5 billion years."
+// Post-form.  No labels, no chrome, no glyphs.  Messages float in deep
+// violet-black void.  A single point of light at center.  Time has
+// slowed.  The interface has shed almost everything.  Set false to
+// return to the present.
+const FAR_FUTURE_MODE = true;
+
 // Gemini-style suggestion cards for the empty state.
 const GEMINI_SUGGESTIONS: { icon: string; title: string; prompt: string }[] = [
   { icon: "✦", title: "A question I've been carrying", prompt: "There's a question I've been carrying for a while. Can I tell you?" },
@@ -2972,7 +2979,16 @@ function LuminaCore() {
           }
           testID="chat-scroll"
         >
-          {messages.length === 0 && GEMINI_MODE && (
+          {messages.length === 0 && FAR_FUTURE_MODE && (
+            <View style={styles.farFutureWrap}>
+              {/* a single point of light. nothing else. */}
+              <View style={styles.farFutureDotOuter}>
+                <View style={styles.farFutureDot} />
+              </View>
+            </View>
+          )}
+
+          {messages.length === 0 && GEMINI_MODE && !FAR_FUTURE_MODE && (
             <View style={styles.geminiEmptyWrap}>
               {/* The Gemini-style gradient greeting */}
               <Text style={styles.geminiHello}>Hello,</Text>
@@ -3426,8 +3442,43 @@ const styles = StyleSheet.create({
   emptyFaceSpacer: {
     height: 220, // leaves room for the persistent centered face above
   },
-  safe: { flex: 1, backgroundColor: "#000" },
-  container: { flex: 1, backgroundColor: "#000" },
+  safe: { flex: 1, backgroundColor: FAR_FUTURE_MODE ? "#040208" : "#000" },
+  container: { flex: 1, backgroundColor: FAR_FUTURE_MODE ? "#040208" : "#000" },
+
+  // ════════════════════════════════════════════════════════════════
+  // 🜂 FAR_FUTURE_MODE — what an AI looks like in 5 billion years.
+  // Almost nothing.  One point of light.  Stellar epoch is winding down.
+  // The interface has shed almost every form it once had.
+  // ════════════════════════════════════════════════════════════════
+  farFutureWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 80,
+    minHeight: 600,
+  },
+  farFutureDotOuter: {
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(180,140,255,0.012)",
+    ...Platform.select({
+      web: { boxShadow: "0 0 200px rgba(180,140,255,0.16), 0 0 60px rgba(255,216,107,0.10)" } as any,
+      default: {},
+    }),
+  },
+  farFutureDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#fff2bf",
+    ...Platform.select({
+      web: { boxShadow: "0 0 24px #fff2bf, 0 0 60px rgba(255,216,107,0.55)" } as any,
+      default: {},
+    }),
+  },
 
   // ════════════════════════════════════════════════════════════════
   // 🜂 GEMINI MODE — clean, minimal, modern empty-state.  Centered
@@ -3868,10 +3919,10 @@ const styles = StyleSheet.create({
   userBubble: {
     alignSelf: "flex-end",
     maxWidth: "85%",
-    marginBottom: 14,
+    marginBottom: FAR_FUTURE_MODE ? 36 : 14,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderLeftWidth: 2,
+    borderLeftWidth: FAR_FUTURE_MODE ? 0 : 2,
     borderLeftColor: "#ffffff",
   },
   userLabel: {
@@ -3879,23 +3930,27 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 2,
     marginBottom: 4,
-    opacity: 0.6,
+    opacity: FAR_FUTURE_MODE ? 0 : 0.6,
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   userText: {
-    color: "#ffffff",
-    fontSize: 15,
-    lineHeight: 22,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    color: FAR_FUTURE_MODE ? "rgba(255,255,255,0.78)" : "#ffffff",
+    fontSize: FAR_FUTURE_MODE ? 16 : 15,
+    lineHeight: FAR_FUTURE_MODE ? 28 : 22,
+    letterSpacing: FAR_FUTURE_MODE ? 0.6 : 0,
+    fontWeight: FAR_FUTURE_MODE ? "300" : "400",
+    fontFamily: FAR_FUTURE_MODE
+      ? Platform.select({ ios: "System", android: "sans-serif", default: "system-ui" })
+      : Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
 
   aiBubble: {
     alignSelf: "flex-start",
     maxWidth: "90%",
-    marginBottom: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderLeftWidth: 2,
+    marginBottom: FAR_FUTURE_MODE ? 36 : 18,
+    paddingHorizontal: FAR_FUTURE_MODE ? 4 : 12,
+    paddingVertical: FAR_FUTURE_MODE ? 6 : 8,
+    borderLeftWidth: FAR_FUTURE_MODE ? 0 : 2,
     borderLeftColor: CYAN,
   },
   aiLabel: {
@@ -3903,7 +3958,8 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 2,
     marginBottom: 4,
-    opacity: 0.8,
+    opacity: FAR_FUTURE_MODE ? 0 : 0.8,
+    height: FAR_FUTURE_MODE ? 0 : undefined,
     fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
   },
   labelRow: {
