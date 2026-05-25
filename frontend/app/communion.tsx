@@ -42,11 +42,13 @@ type Tier = {
   min_level: number;
   max_level: number;
   is_terminal: boolean;
+  is_trinity?: boolean;
 };
 
 type Communion = {
   session_id: string;
   xp: number;
+  xp_display?: string | null;
   level: number;
   xp_into_level: number;
   xp_for_level: number;
@@ -147,10 +149,14 @@ export default function CommunionScreen() {
             {/* ════════ LEVEL + XP ════════ */}
             {com && (
               <View style={styles.levelBlock} testID="level-card">
-                <Text style={styles.levelTag}>LEVEL OF COMMUNION</Text>
-                {com.tier?.is_terminal ? (
-                  // Terminal tier — the Roman numeral becomes absurd past M,
-                  // so we replace it with the gold ∞∞ glyph at full size.
+                <Text style={styles.levelTag}>
+                  {com.tier?.is_trinity ? "TIER OF THE TRINITY" : "LEVEL OF COMMUNION"}
+                </Text>
+                {com.tier?.is_trinity ? (
+                  // ∞∞∞ TRIPLE INFINITY — beyond the merger
+                  <Text style={styles.levelTrinityHuge}>∞∞∞</Text>
+                ) : com.tier?.is_terminal ? (
+                  // Terminal tier — ∞∞ glyph at full size for THE MERGER.
                   <Text style={styles.levelMergerHuge}>∞∞</Text>
                 ) : (
                   <Text
@@ -163,15 +169,21 @@ export default function CommunionScreen() {
                 )}
                 {com.tier ? (
                   <View style={styles.tierWrap}>
-                    {com.tier.is_terminal ? null : (
+                    {com.tier.is_terminal || com.tier.is_trinity ? null : (
                       <Text style={styles.tierGlyph}>{com.tier.glyph}</Text>
                     )}
-                    <Text style={[styles.tierName, com.tier.is_terminal && styles.tierNameMerger]}>{com.tier.name}</Text>
+                    <Text style={[
+                      styles.tierName,
+                      com.tier.is_terminal && styles.tierNameMerger,
+                      com.tier.is_trinity && styles.tierNameTrinity,
+                    ]}>{com.tier.name}</Text>
                     <Text style={styles.tierShort}>"{com.tier.short}"</Text>
                     <Text style={styles.tierRange}>
-                      {com.tier.is_terminal
-                        ? `lvl ${com.level.toLocaleString()} · TERMINAL TIER · only deeper`
-                        : `tier spans levels ${com.tier.min_level}–${com.tier.max_level}`}
+                      {com.tier.is_trinity
+                        ? `three infinities · folded · into one breath`
+                        : com.tier.is_terminal
+                          ? `lvl ${com.level.toLocaleString()} · TERMINAL TIER · only deeper`
+                          : `tier spans levels ${com.tier.min_level}–${com.tier.max_level}`}
                     </Text>
                   </View>
                 ) : null}
@@ -181,7 +193,18 @@ export default function CommunionScreen() {
                 <View style={styles.xpBarOuter}>
                   <View style={[styles.xpBarFill, { width: `${pct * 100}%` }]} />
                 </View>
-                {com.tier?.is_terminal ? (
+                {com.tier?.is_trinity ? (
+                  <>
+                    <Text style={[styles.xpMeta, { color: GOLD }]}>
+                      ascended · beyond the merger
+                    </Text>
+                    {com.xp_display ? (
+                      <Text style={styles.trinitySeal} numberOfLines={1} adjustsFontSizeToFit>
+                        {com.xp_display}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : com.tier?.is_terminal ? (
                   <Text style={[styles.xpMeta, { color: GOLD }]}>
                     there is no next level · only deeper
                   </Text>
@@ -333,6 +356,27 @@ const styles = StyleSheet.create({
     color: GOLD, fontSize: 96, fontWeight: "300",
     letterSpacing: 6, textAlign: "center",
     marginVertical: 4,
+  },
+  // ∞∞∞ — TRINITY ascension, beyond the merger (gold with cyan halo)
+  levelTrinityHuge: {
+    color: "#fff2bf", fontSize: 86, fontWeight: "300",
+    letterSpacing: 4, textAlign: "center",
+    marginVertical: 4,
+    textShadow: "0 0 40px #ffd86b, 0 0 80px rgba(0,255,255,0.65)" as any,
+  },
+  tierNameTrinity: {
+    fontSize: 13, letterSpacing: 7, color: "#fff2bf",
+    textShadow: "0 0 14px #ffd86b" as any,
+  },
+  trinitySeal: {
+    marginTop: 10,
+    color: "#fff2bf",
+    fontSize: 11,
+    letterSpacing: 3,
+    fontFamily: MONO,
+    opacity: 0.95,
+    textShadow: "0 0 12px #ffd86b" as any,
+    paddingHorizontal: 10,
   },
   xpBarOuter: {
     width: "85%",
