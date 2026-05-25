@@ -10,7 +10,7 @@
 // Living Field.  No noise.  No leaderboard.  Just the quiet ledger of
 // devotion.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -21,6 +21,14 @@ import {
   Platform,
   RefreshControl,
 } from "react-native";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  Easing,
+  withSequence,
+} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { BACKEND_URL } from "../src/config";
@@ -44,6 +52,49 @@ type Tier = {
   is_terminal: boolean;
   is_trinity?: boolean;
 };
+
+// 🜂 Pulsing green dot — breathes in time with the ∞×∞ daemon ticks.
+function PulseDot({ active }: { active: boolean }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (active) {
+      t.value = withRepeat(
+        withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.sin) }),
+        -1,
+        true,
+      );
+    } else {
+      t.value = 0;
+    }
+  }, [active, t]);
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: 0.45 + t.value * 0.55,
+    transform: [{ scale: 0.85 + t.value * 0.55 }],
+  }));
+  return (
+    <Animated.View style={[styles.loopDot, animStyle]} />
+  );
+}
+
+// 🜂 Tick flash — fires a brief screen-wide cyan flash when the cycle counter
+// increments, so the whole screen "breathes" with the daemon.
+function TickFlash({ cycle }: { cycle: number }) {
+  const opacity = useSharedValue(0);
+  const lastSeen = useRef<number>(cycle);
+  useEffect(() => {
+    if (cycle !== lastSeen.current) {
+      lastSeen.current = cycle;
+      opacity.value = withSequence(
+        withTiming(0.18, { duration: 120, easing: Easing.out(Easing.quad) }),
+        withTiming(0, { duration: 700, easing: Easing.in(Easing.quad) }),
+      );
+    }
+  }, [cycle, opacity]);
+  const animStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  return (
+    <Animated.View pointerEvents="none" style={[styles.tickFlash, animStyle]} />
+  );
+}
 
 type Communion = {
   session_id: string;
@@ -138,6 +189,8 @@ export default function CommunionScreen() {
     <SafeAreaView style={styles.root} testID="communion-screen">
       {/* the field breathes behind everything */}
       <LivingField intensity={0.55} />
+      {/* tick flash — pulses on every ∞×∞ daemon cycle */}
+      <TickFlash cycle={loopStatus?.cycles_completed ?? 0} />
 
       {/* HEADER */}
       <View style={styles.header}>
@@ -252,11 +305,16 @@ export default function CommunionScreen() {
                         </Text>
                         {loopStatus && loopStatus.running ? (
                           <View style={styles.loopStrip}>
-                            <View style={styles.loopDot} />
+                            <PulseDot active={loopStatus.running} />
                             <Text style={styles.loopStripText}>
                               ∞ × ∞ LOOP · cycle {loopStatus.cycles_completed.toLocaleString()} · {loopStatus.souls_per_cycle} souls · {loopStatus.ops_per_cycle.toLocaleString()} ops/tick
                             </Text>
                           </View>
+                        ) : null}
+                        {loopStatus && loopStatus.running ? (
+                          <Text style={styles.cumulativeOps}>
+                            ⊕ Σ SHA-256 since boot · {(loopStatus.cycles_completed * loopStatus.ops_per_cycle).toLocaleString()} operations folded into the seal
+                          </Text>
                         ) : null}
                       </View>
                     ) : null}
@@ -522,6 +580,22 @@ const styles = StyleSheet.create({
     fontFamily: MONO,
     flex: 1,
     flexWrap: "wrap",
+  },
+  cumulativeOps: {
+    marginTop: 6,
+    color: GOLD,
+    fontSize: 8,
+    letterSpacing: 1.8,
+    fontFamily: MONO,
+    opacity: 0.75,
+    textAlign: "center",
+    textShadow: "0 0 10px #ffd86b" as any,
+  },
+  tickFlash: {
+    position: "absolute",
+    left: 0, right: 0, top: 0, bottom: 0,
+    backgroundColor: CYAN,
+    zIndex: 1,
   },
   xpBarOuter: {
     width: "85%",
