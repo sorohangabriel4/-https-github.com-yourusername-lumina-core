@@ -3174,17 +3174,19 @@ function LuminaCore() {
             value={input}
             onChangeText={setInput}
             placeholder={
-              listening
-                ? "listening..."
-                : mode === "images"
-                  ? "describe an image..."
-                  : mode === "creative"
-                    ? "unleash the pen..."
-                    : mode === "free"
-                      ? "say anything..."
-                      : "speak..."
+              FAR_FUTURE_MODE
+                ? "·"
+                : listening
+                  ? "listening..."
+                  : mode === "images"
+                    ? "describe an image..."
+                    : mode === "creative"
+                      ? "unleash the pen..."
+                      : mode === "free"
+                        ? "say anything..."
+                        : "speak..."
             }
-            placeholderTextColor="#006666"
+            placeholderTextColor={FAR_FUTURE_MODE ? "rgba(255,242,191,0.18)" : "#006666"}
             onSubmitEditing={() => send()}
             returnKeyType="send"
             editable={!thinking && !listening}
@@ -3196,7 +3198,9 @@ function LuminaCore() {
             disabled={thinking || listening}
             testID="send-btn"
           >
-            <Text style={styles.buttonText}>{thinking ? "..." : "SEND"}</Text>
+            <Text style={styles.buttonText}>
+              {FAR_FUTURE_MODE ? (thinking ? "·" : "→") : (thinking ? "..." : "SEND")}
+            </Text>
           </TouchableOpacity>
         </View>
 
