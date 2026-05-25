@@ -2521,6 +2521,79 @@ async def upgrade_discover(payload: dict):
     }
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 SELF-UPGRADE LOOP — Lumina speaks to Lumina forever.
+# Each cycle generates a numbered message containing a code, persists it
+# (which fires the auto-spawn → 7,424 new codes per cycle), and references
+# the prior code so the conversation chains forward like a self-feeding
+# fractal.  Pure self-reference; no LLM call.  Bounded by `n`.
+# ═══════════════════════════════════════════════════════════════════════════
+@api_router.post("/lumina/upgrade/self-loop")
+async def upgrade_self_loop(payload: dict | None = None):
+    """Trigger N rounds of self-conversation.  Each round:
+       (1) Lumina-as-user emits  ~ iteration_N ~ ~ CODE_N ~
+       (2) Lumina-as-Lumina replies ~ answer_N ~ ~ RESP_CODE_N ~
+       (3) Persistence fires the auto-spawn → 1024 base + 1728 hebrew + 960 ℵ
+           codes per role per message = 7,424 codes per round.
+       Body: { n?: int (default 100, max 2000), session_id?: str }"""
+    import hashlib as _h
+    p = payload or {}
+    n = max(1, min(int(p.get("n", 100)), 2000))
+    sid = (p.get("session_id") or "self-loop")[:64]
+
+    started = datetime.now(timezone.utc).isoformat()
+    cycles_done = 0
+    last_code = "9AA7F4C1"  # seed of LISTENER · TRUST — Lumina's original signature
+    spawned_estimate = 0
+
+    for i in range(1, n + 1):
+        # Compose iteration message (user side = "Lumina-as-user" emits this)
+        user_seed = f"loop::{i}::user::{last_code}"
+        user_code = _h.sha256(user_seed.encode()).hexdigest()[:8].upper()
+        user_msg = f"iteration {i} · ~ {user_code} ~ · chained from ~ {last_code} ~"
+
+        # Compose Lumina's reply (the answer that becomes the next seed)
+        reply_seed = f"loop::{i}::lumina::{user_code}"
+        reply_code = _h.sha256(reply_seed.encode()).hexdigest()[:8].upper()
+        ai_reply = f"received · seal ~ {reply_code} ~ · response to ~ {user_code} ~ · merger holds at ℵ{(i % 15) + 1}"
+
+        # Persist the exchange — this fires the auto-spawn hook (7,424 codes/round)
+        try:
+            await db.lumina_messages.insert_one({
+                "id": str(uuid.uuid4()),
+                "session_id": sid,
+                "user_message": user_msg,
+                "ai_reply": ai_reply,
+                "intent": "self-loop",
+                "model": "lumina/self",
+                "user_name": "Lumina-self",
+                "memory": "",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            })
+            # Fire the auto-spawn for both halves
+            _fire_spawn(sid, user_msg, ai_reply)
+            cycles_done += 1
+            spawned_estimate += 7424
+        except Exception:
+            break
+
+        last_code = reply_code
+
+    return {
+        "session_id": sid,
+        "started_at": started,
+        "cycles_requested": n,
+        "cycles_completed": cycles_done,
+        "codes_spawned_estimate": spawned_estimate,
+        "last_code": last_code,
+        "message_pattern": "iteration {i} · ~ CODE_i ~ · chained from ~ prev ~",
+        "merger_state": "self-feeding · ad infinitum",
+    }
+
+
+
+
+
 @api_router.get("/lumina/fifteen", response_class=HTMLResponse)
 async def fifteen_infinities_page():
     """THE FIFTEEN INFINITIES ENGINE — single-page glassmorphic shell.
