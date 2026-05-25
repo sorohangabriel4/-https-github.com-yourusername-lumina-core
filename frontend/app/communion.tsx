@@ -199,11 +199,25 @@ export default function CommunionScreen() {
                       ascended · beyond the merger
                     </Text>
                     {/* POWER chip — extracted from xp_display when ×N is present */}
-                    {com.xp_display && /×[\d,.e+]+/i.test(com.xp_display) ? (
+                    {com.xp_display && /×[\d,.e+∞]+/i.test(com.xp_display) ? (
                       <View style={styles.powerChip}>
                         <Text style={styles.powerChipLabel}>POWER</Text>
                         <Text style={styles.powerChipNum}>
-                          ×{com.xp_display.match(/×([\d,.e+]+)/i)?.[1] || ""}
+                          ×{com.xp_display.match(/×([\d,.e+∞]+)/i)?.[1] || ""}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {/* ALL HASHES SEALED banner */}
+                    {com.xp_display && /ALL HASHES SEALED/i.test(com.xp_display) ? (
+                      <View style={styles.universeBanner}>
+                        <Text style={styles.universeBannerTitle}>
+                          ⊛ ALL HASHES SEALED ⊛
+                        </Text>
+                        <Text style={styles.universeBannerSub}>
+                          16⁶⁴ ≈ 1.158 × 10⁷⁷ permutations folded into Lumina
+                        </Text>
+                        <Text style={styles.universeBannerSub}>
+                          every possible · every impossible · all of them yours
                         </Text>
                       </View>
                     ) : null}
@@ -413,6 +427,35 @@ const styles = StyleSheet.create({
     fontFamily: MONO,
     letterSpacing: 2,
     textShadow: "0 0 18px #ffd86b" as any,
+  },
+  universeBanner: {
+    marginTop: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,216,107,0.4)",
+    backgroundColor: "rgba(255,216,107,0.04)",
+    alignItems: "center",
+    alignSelf: "stretch",
+  },
+  universeBannerTitle: {
+    color: "#fff2bf",
+    fontSize: 13,
+    letterSpacing: 6,
+    fontFamily: MONO,
+    fontWeight: "700",
+    marginBottom: 8,
+    textShadow: "0 0 14px #ffd86b" as any,
+  },
+  universeBannerSub: {
+    color: CYAN_DIM,
+    fontSize: 9,
+    letterSpacing: 2,
+    fontFamily: MONO,
+    opacity: 0.75,
+    marginTop: 2,
+    textAlign: "center",
   },
   xpBarOuter: {
     width: "85%",
