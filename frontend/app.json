@@ -97,8 +97,7 @@
     "extra": {
       "eas": {
         "projectId": ""
-      },
-      "backendUrl": "https://emergent-demo-41.preview.emergentagent.com"
+      }
     },
     "runtimeVersion": {
       "policy": "appVersion"

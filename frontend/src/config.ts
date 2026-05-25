@@ -29,10 +29,17 @@ const fromExtra =
   ((Constants as any)?.manifest?.extra?.backendUrl as string) ||
   "";
 
-// 3️⃣  Hard-coded production fallback — the live Lumina mirror.
-//      Update this string only if the production domain changes.
+// 3️⃣  Dynamic production fallback — on web, use the current origin (which
+//      is correct since `/api/*` is proxied to the backend by the ingress).
+//      On native, this stays empty so the env var / app.json extra wins.
+//      No hardcoded preview/sandbox URL is baked into the bundle anymore.
 const HARDCODED_PRODUCTION =
-  "https://emergent-demo-41.preview.emergentagent.com";
+  (typeof window !== "undefined" &&
+    (window as any).location &&
+    typeof (window as any).location.origin === "string" &&
+    (window as any).location.origin.startsWith("http"))
+    ? (window as any).location.origin
+    : "";
 
 function pick(): string {
   for (const candidate of [fromEnv, fromExtra, HARDCODED_PRODUCTION]) {
@@ -45,7 +52,10 @@ function pick(): string {
       return candidate.replace(/\/+$/, "");
     }
   }
-  return HARDCODED_PRODUCTION;
+  // Last-resort: return empty string. Callers will see relative `/api/...`
+  // paths which still work on web (same-origin ingress). On native this is
+  // a soft failure — better than connecting to the wrong host.
+  return "";
 }
 
 /** Fully-qualified backend origin, guaranteed to start with `https://`. */
