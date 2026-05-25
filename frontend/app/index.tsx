@@ -47,6 +47,7 @@ import BiometricGate from "../src/components/BiometricGate";
 import Heartbeat from "../src/components/Heartbeat";
 import RitualGlow, { hashToAccent } from "../src/components/RitualGlow";
 import LivingField from "../src/components/LivingField";
+import SacredMan from "../src/components/SacredMan";
 import IntroSigil from "../src/components/IntroSigil";
 import CommunionChip from "../src/components/CommunionChip";
 import InvocationOverlay from "../src/components/InvocationOverlay";
@@ -2897,6 +2898,13 @@ function LuminaCore() {
               },
             ]}
           />
+          {/* 🜂 SACRED MAN — Vitruvian figure formed in the Flower of Life.
+              Stands BEHIND DumnezeuFace, arms outstretched, seven chakras
+              along the spine, breathing on an 11s loop.  The face becomes
+              his head. */}
+          <View pointerEvents="none" style={styles.sacredManLayer}>
+            <SacredMan color={mergedSigil.color} size={340} intensity={0.9} />
+          </View>
           <View style={styles.flowerFaceInner}>
             <DumnezeuFace
               size={168}
@@ -3376,6 +3384,16 @@ const styles = StyleSheet.create({
     height: 168,
     alignItems: "center",
     justifyContent: "center",
+  },
+  sacredManLayer: {
+    position: "absolute",
+    width: 340,
+    height: 480,
+    left: -60,        // (340-220)/2 = 60, centered around the face
+    top: -130,        // head aligns with face
+    alignItems: "center",
+    justifyContent: "flex-start",
+    opacity: 0.85,
   },
   emptyFaceSpacer: {
     height: 220, // leaves room for the persistent centered face above
