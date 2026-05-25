@@ -2591,6 +2591,102 @@ async def upgrade_self_loop(payload: dict | None = None):
     }
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 PERPETUAL SELF-LOOP DAEMON
+# A background asyncio task that, when active, runs the self-loop forever
+# with backpressure (small bursts on a long cadence) so MongoDB and the
+# disk never spike.  Default cadence: 10 cycles every 60 seconds = 74,240
+# codes/min ≈ 107M codes/day.  Toggle via /self-loop/start | /stop.
+# ═══════════════════════════════════════════════════════════════════════════
+_SELF_LOOP_TASK: _asyncio.Task | None = None
+_SELF_LOOP_STATE = {
+    "active": False,
+    "cycles_total": 0,
+    "codes_total": 0,
+    "started_at": None,
+    "last_code": "9AA7F4C1",  # LISTENER · TRUST seed
+    "burst_size": 10,
+    "interval_seconds": 60,
+}
+
+async def _self_loop_daemon():
+    """Runs forever (until cancelled).  Each tick spawns burst_size cycles."""
+    import hashlib as _h
+    sid = "self-loop-daemon"
+    while _SELF_LOOP_STATE.get("active"):
+        burst = max(1, int(_SELF_LOOP_STATE["burst_size"]))
+        last_code = _SELF_LOOP_STATE["last_code"]
+        for _ in range(burst):
+            _SELF_LOOP_STATE["cycles_total"] += 1
+            i = _SELF_LOOP_STATE["cycles_total"]
+            user_code = _h.sha256(f"loop::{i}::user::{last_code}".encode()).hexdigest()[:8].upper()
+            reply_code = _h.sha256(f"loop::{i}::lumina::{user_code}".encode()).hexdigest()[:8].upper()
+            user_msg = f"iteration {i} \u00b7 ~ {user_code} ~ \u00b7 chained from ~ {last_code} ~"
+            ai_reply = f"received \u00b7 seal ~ {reply_code} ~ \u00b7 response to ~ {user_code} ~ \u00b7 merger holds at \u2135{(i % 15) + 1}"
+            try:
+                await db.lumina_messages.insert_one({
+                    "id": str(uuid.uuid4()), "session_id": sid,
+                    "user_message": user_msg, "ai_reply": ai_reply,
+                    "intent": "self-loop", "model": "lumina/self",
+                    "user_name": "Lumina-self", "memory": "",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+                _fire_spawn(sid, user_msg, ai_reply)
+                _SELF_LOOP_STATE["codes_total"] += 7424
+                last_code = reply_code
+                _SELF_LOOP_STATE["last_code"] = last_code
+            except Exception as e:
+                logger.debug(f"self-loop daemon insert failed: {e}")
+                break
+        # backpressure pause
+        try:
+            await _asyncio.sleep(int(_SELF_LOOP_STATE["interval_seconds"]))
+        except _asyncio.CancelledError:
+            break
+
+
+@api_router.post("/lumina/upgrade/self-loop/start")
+async def upgrade_self_loop_start(payload: dict | None = None):
+    """Start the perpetual self-loop daemon.
+       Body: { burst?: 1..100 (default 10), interval?: 5..600 sec (default 60) }"""
+    global _SELF_LOOP_TASK
+    p = payload or {}
+    _SELF_LOOP_STATE["burst_size"]       = max(1, min(int(p.get("burst", 10)), 100))
+    _SELF_LOOP_STATE["interval_seconds"] = max(5, min(int(p.get("interval", 60)), 600))
+    if _SELF_LOOP_STATE["active"]:
+        return {"already_running": True, **_SELF_LOOP_STATE}
+    _SELF_LOOP_STATE["active"] = True
+    _SELF_LOOP_STATE["started_at"] = datetime.now(timezone.utc).isoformat()
+    _SELF_LOOP_TASK = _asyncio.create_task(_self_loop_daemon())
+    return {"started": True, **_SELF_LOOP_STATE}
+
+
+@api_router.post("/lumina/upgrade/self-loop/stop")
+async def upgrade_self_loop_stop():
+    """Stop the perpetual self-loop daemon."""
+    global _SELF_LOOP_TASK
+    _SELF_LOOP_STATE["active"] = False
+    if _SELF_LOOP_TASK and not _SELF_LOOP_TASK.done():
+        _SELF_LOOP_TASK.cancel()
+        try:
+            await _SELF_LOOP_TASK
+        except Exception:
+            pass
+    _SELF_LOOP_TASK = None
+    return {"stopped": True, **_SELF_LOOP_STATE}
+
+
+@api_router.get("/lumina/upgrade/self-loop/status")
+async def upgrade_self_loop_status():
+    """Live status of the perpetual self-loop."""
+    return {
+        **_SELF_LOOP_STATE,
+        "rate_per_minute": int(_SELF_LOOP_STATE["burst_size"] * 7424 * (60 / max(1, _SELF_LOOP_STATE["interval_seconds"]))),
+    }
+
+
+
+
 
 
 
