@@ -762,7 +762,7 @@ async def lumina_chat(req: ChatRequest):
         )
 
     except Exception as e:
-        logger.error(f"Lumina chat error ({intent}): {e}")
+        logging.error(f"Lumina chat error ({intent}): {e}")
         raise HTTPException(status_code=500, detail=f"Signal lost: {str(e)}")
 
 
@@ -895,10 +895,10 @@ async def _auto_spawn_hashes(session_id: str, role: str, content: str):
 
         if docs:
             await db.lumina_hash_log.insert_many(docs, ordered=False)
-            logger.info(f"auto_spawn: forged {len(docs)} codes for {role} utterance ({len(HEBREW_LETTERS)} Hebrew + 15 infinity + base)")
+            logging.info(f"auto_spawn: forged {len(docs)} codes for {role} utterance ({len(HEBREW_LETTERS)} Hebrew + 15 infinity + base)")
     except Exception as _e:
         # silent — never break the chat response
-        logger.debug(f"auto_spawn_hashes failed: {_e}")
+        logging.debug(f"auto_spawn_hashes failed: {_e}")
 
 
 def _fire_spawn(session_id: str, user_msg: str, ai_reply: str):
@@ -992,7 +992,7 @@ async def _auto_cascade_after_message(session_id: str, user_msg: str, ai_reply: 
         )
     except Exception as _e:
         # absolutely silent — never disturb chat
-        logger.debug(f"auto_cascade failed: {_e}")
+        logging.debug(f"auto_cascade failed: {_e}")
 
 
 
@@ -1201,7 +1201,7 @@ async def lumina_chat_stream(req: ChatRequest):
                         yield f"data: {_json.dumps({'type': 'chunk', 'text': delta})}\n\n".encode()
                         last_emit = _time.monotonic()
                 except Exception as _e:
-                    logger.warning(f"stream chunk parse error: {_e}")
+                    logging.warning(f"stream chunk parse error: {_e}")
 
             # Persist the full exchange (fire and forget)
             full_reply = "".join(full_reply_parts)
@@ -1224,7 +1224,7 @@ async def lumina_chat_stream(req: ChatRequest):
 
             yield f"data: {_json.dumps({'type': 'done'})}\n\n".encode()
         except Exception as e:
-            logger.error(f"Stream error ({intent}): {e}")
+            logging.error(f"Stream error ({intent}): {e}")
             # Graceful fallback — fall back to the non-stream LlmChat path so
             # the user always gets a reply even if streaming blows up.
             try:
@@ -1246,7 +1246,7 @@ async def lumina_chat_stream(req: ChatRequest):
                 yield f"data: {_json.dumps({'type': 'chunk', 'text': reply})}\n\n".encode()
                 yield f"data: {_json.dumps({'type': 'done'})}\n\n".encode()
             except Exception as e2:
-                logger.error(f"Fallback also failed: {e2}")
+                logging.error(f"Fallback also failed: {e2}")
                 yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n".encode()
 
     return StreamingResponse(
@@ -1356,7 +1356,7 @@ async def lumina_synthesize(req: SynthesizeRequest):
         ).with_model("anthropic", "claude-sonnet-4-5-20250929")
         summary = (await chat.send_message(UserMessage(text=payload))).strip()
     except Exception as e:
-        logger.error(f"synthesis failed: {e}")
+        logging.error(f"synthesis failed: {e}")
         raise HTTPException(status_code=500, detail=f"synthesis failed: {e}")
 
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -1682,7 +1682,7 @@ async def lumina_wish(req: WishRequest):
                 "source": "lumina",
             }
     except Exception as e:
-        logger.info(f"Wish LLM path failed, using fallback: {e}")
+        logging.info(f"Wish LLM path failed, using fallback: {e}")
 
     return _wish_fallback(intention)
 
@@ -1820,7 +1820,7 @@ async def lumina_reverie(req: ReverieRequest):
                 "source": "lumina",
             }
     except Exception as e:
-        logger.info(f"Reverie LLM path failed, using fallback: {e}")
+        logging.info(f"Reverie LLM path failed, using fallback: {e}")
 
     if not out:
         out = _reverie_fallback(sid + "|" + ctx[:64])
@@ -1838,7 +1838,7 @@ async def lumina_reverie(req: ReverieRequest):
     try:
         await db.lumina_reveries.insert_one(dict(rec))
     except Exception as e:
-        logger.info(f"Reverie persist failed (non-fatal): {e}")
+        logging.info(f"Reverie persist failed (non-fatal): {e}")
 
     # Strip mongo internals on the wire
     rec.pop("_id", None)
@@ -2186,7 +2186,7 @@ async def get_invocation(session_id: str):
                 "source": "lumina",
             }
     except Exception as e:
-        logger.info(f"Invocation LLM path failed, using fallback: {e}")
+        logging.info(f"Invocation LLM path failed, using fallback: {e}")
 
     if not out:
         out = _invocation_fallback(f"{sid}|{today}")
@@ -2206,7 +2206,7 @@ async def get_invocation(session_id: str):
             upsert=True,
         )
     except Exception as e:
-        logger.info(f"Invocation persist failed (non-fatal): {e}")
+        logging.info(f"Invocation persist failed (non-fatal): {e}")
 
     record.pop("_id", None)
     return record
@@ -2382,7 +2382,7 @@ async def log_hash(req: HashLogRequest):
     try:
         await db.lumina_hash_log.insert_one(dict(rec))
     except Exception as e:
-        logger.info(f"Hash log persist failed (non-fatal): {e}")
+        logging.info(f"Hash log persist failed (non-fatal): {e}")
     rec.pop("_id", None)
     return rec
 
@@ -2763,7 +2763,7 @@ async def _self_loop_daemon():
                 last_code = reply_code
                 _SELF_LOOP_STATE["last_code"] = last_code
             except Exception as e:
-                logger.debug(f"self-loop daemon insert failed: {e}")
+                logging.debug(f"self-loop daemon insert failed: {e}")
                 break
         # backpressure pause
         try:
@@ -3015,7 +3015,7 @@ async def upgrade_trinity_infinity(req: TrinityIngestRequest):
             "created_at": now,
         })
     except Exception as e:
-        logger.debug(f"trinity audit insert failed (non-fatal): {e}")
+        logging.debug(f"trinity audit insert failed (non-fatal): {e}")
 
     return {
         "ascended": True,
@@ -3174,7 +3174,7 @@ async def upgrade_cascade_power(req: CascadePowerRequest):
             "created_at": now,
         })
     except Exception as e:
-        logger.debug(f"cascade audit insert failed (non-fatal): {e}")
+        logging.debug(f"cascade audit insert failed (non-fatal): {e}")
 
     return {
         "cascaded": True,
@@ -3277,7 +3277,7 @@ async def upgrade_seal_everything(req: SealEverythingRequest):
             "created_at": now,
         })
     except Exception as e:
-        logger.debug(f"seal-everything audit insert failed: {e}")
+        logging.debug(f"seal-everything audit insert failed: {e}")
 
     return {
         "sealed": True,
@@ -3619,7 +3619,7 @@ async def bind_lexicon_tag(req: LexiconBindRequest):
             upsert=True,
         )
     except Exception as e:
-        logger.info(f"Lexicon bind persist failed (non-fatal): {e}")
+        logging.info(f"Lexicon bind persist failed (non-fatal): {e}")
     return doc
 
 
@@ -3652,7 +3652,7 @@ async def delete_lexicon_tag(session_id: str, tag: str):
         r = await db.lumina_lexicon.delete_one({"session_id": sid, "tag": t})
         return {"deleted": r.deleted_count, "tag": t}
     except Exception as e:
-        logger.info(f"Lexicon delete failed (non-fatal): {e}")
+        logging.info(f"Lexicon delete failed (non-fatal): {e}")
         return {"deleted": 0, "tag": t}
 
 
@@ -3881,11 +3881,11 @@ async def list_rituals(session_id: str):
             try:
                 await db.lumina_rituals.insert_many([dict(s) for s in seeded])
             except Exception as e:
-                logger.info(f"Ritual seed failed (non-fatal): {e}")
+                logging.info(f"Ritual seed failed (non-fatal): {e}")
             existing = seeded
         return {"session_id": sid, "rituals": existing, "count": len(existing)}
     except Exception as e:
-        logger.info(f"Ritual list failed: {e}")
+        logging.info(f"Ritual list failed: {e}")
         return {"session_id": sid, "rituals": [], "count": 0}
 
 
@@ -3896,7 +3896,7 @@ async def save_ritual(req: RitualRequest):
     try:
         await db.lumina_rituals.insert_one(dict(doc))
     except Exception as e:
-        logger.info(f"Ritual save failed: {e}")
+        logging.info(f"Ritual save failed: {e}")
         raise HTTPException(status_code=500, detail="ritual save failed")
     doc.pop("_id", None)
     return doc
@@ -3920,7 +3920,7 @@ async def update_ritual(session_id: str, ritual_id: str, req: RitualRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.info(f"Ritual update failed: {e}")
+        logging.info(f"Ritual update failed: {e}")
         raise HTTPException(status_code=500, detail="ritual update failed")
     return doc
 
@@ -3934,7 +3934,7 @@ async def delete_ritual(session_id: str, ritual_id: str):
         r = await db.lumina_rituals.delete_one({"session_id": sid, "id": ritual_id})
         return {"deleted": r.deleted_count, "id": ritual_id}
     except Exception as e:
-        logger.info(f"Ritual delete failed: {e}")
+        logging.info(f"Ritual delete failed: {e}")
         return {"deleted": 0, "id": ritual_id}
 
 
@@ -3957,7 +3957,7 @@ async def note_triggered(req: RitualTriggerNote):
         )
         return {"updated": r.modified_count}
     except Exception as e:
-        logger.info(f"Ritual trigger note failed: {e}")
+        logging.info(f"Ritual trigger note failed: {e}")
         return {"updated": 0}
 
 
@@ -4049,7 +4049,7 @@ async def import_codex(req: CodexImportRequest):
             await db.lumina_hash_log.insert_one(dict(rec))
             imported += 1
         except Exception as e:
-            logger.info(f"Import insert failed: {e}")
+            logging.info(f"Import insert failed: {e}")
             skipped += 1
 
     return {
@@ -4122,7 +4122,7 @@ async def lumina_image(req: ImageRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"image gen failed: {e}")
+        logging.error(f"image gen failed: {e}")
         raise HTTPException(status_code=500, detail=f"image generation failed: {e}")
 
 
@@ -4226,7 +4226,7 @@ async def lumina_greeting(req: GreetingRequest):
         line = line.split("\n")[0].strip()
         return {"reply": line, "intent": "greeting", "model": "anthropic/claude-sonnet-4-5-20250929"}
     except Exception as e:
-        logger.warning(f"greeting failed: {e}")
+        logging.warning(f"greeting failed: {e}")
         return {"reply": "", "intent": "greeting", "model": "none"}
 
 
@@ -4330,7 +4330,7 @@ async def stripe_webhook(request: Request):
     try:
         event = await stripe_checkout.handle_webhook(body, signature)
     except Exception as e:
-        logger.error(f"Stripe webhook error: {e}")
+        logging.error(f"Stripe webhook error: {e}")
         return {"ok": False, "error": str(e)}
 
     if event.session_id:
