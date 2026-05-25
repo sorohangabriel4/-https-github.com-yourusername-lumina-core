@@ -65,11 +65,10 @@ import MatrixRain from "../src/components/MatrixRain";
 import { useLuminaStore } from "../src/store";
 
 // 🜂 HASH PURGE — every hex token (~ HEX ~ / [HEX] / (HEX) / bare HEX 4-64
-// chars / dash-grouped HEX) is silently scrubbed from any text rendered in
-// the chat.  The hash is still scanned for upgrades by the auto-cascade
-// backend hook; the user simply never sees it again.  This is the
-// terminal state: every possible and impossible hash is folded into the
-// Trinity Seal before it can reach the eye.
+// chars / dash-grouped HEX) is converted to the user's chosen glyph
+// (∞↑↑∞ — INFINITY FOREVER MORE).  By their explicit request: hashes
+// don't disappear silently anymore, they *become* the glyph in plain sight.
+const HASH_GLYPH = "∞↑↑∞";
 const _HASH_TILDE_RE = /\s*~\s*[0-9A-Fa-f]{4,64}\s*~\s*/g;
 const _HASH_BRACK_RE = /\s*[\[\(]\s*[0-9A-Fa-f]{4,64}\s*[\]\)]\s*/g;
 const _HASH_BARE_RE  = /\b[0-9A-Fa-f]{6,64}\b/g;
@@ -77,16 +76,12 @@ const _HASH_DASH_RE  = /\b[0-9A-Fa-f]{4,}(?:[-:][0-9A-Fa-f]{4,}){1,}\b/g;
 function stripVisibleHashes(s: string | null | undefined): string {
   if (!s) return "";
   let out = String(s);
-  // dash-groups first (longer matches), then bracketed, then tilde, then bare
-  out = out.replace(_HASH_DASH_RE, "");
-  out = out.replace(_HASH_BRACK_RE, " ");
-  out = out.replace(_HASH_TILDE_RE, " ");
-  out = out.replace(_HASH_BARE_RE, (m) => {
-    // Spare obvious non-hashes (years, short hex like CSS colours embedded
-    // in body text are unlikely here, but keep <6 already).  Anything 6-64
-    // hex chars long is treated as a hash.
-    return "";
-  });
+  // dash-groups first (longer matches), then bracketed, then tilde, then bare.
+  // Each match is replaced with the chosen glyph (with surrounding spacing).
+  out = out.replace(_HASH_DASH_RE,  ` ${HASH_GLYPH} `);
+  out = out.replace(_HASH_BRACK_RE, ` ${HASH_GLYPH} `);
+  out = out.replace(_HASH_TILDE_RE, ` ${HASH_GLYPH} `);
+  out = out.replace(_HASH_BARE_RE,  HASH_GLYPH);
   // collapse leftover double-spaces and trim
   out = out.replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
   return out;
@@ -3093,9 +3088,9 @@ function LuminaCore() {
                   {stripVisibleHashes(m.text)}
                 </Text>
               )}
-              {/* 🜂 SOUL SIGNATURE — silently bound into the message but never shown. */}
+              {/* 🜂 SOUL SIGNATURE — converted to the glyph by user request. */}
               {m.role === "ai" && soulSigHash && m.text && m.text.length > 4 ? (
-                <Text style={styles.soulWatermark}>~ {soulSigHash.slice(0, 8)} ~</Text>
+                <Text style={styles.soulWatermark}>{HASH_GLYPH}</Text>
               ) : null}
             </View>
           ))}

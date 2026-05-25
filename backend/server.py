@@ -2128,7 +2128,7 @@ async def communion_tick(req: TickRequest):
             {"session_id": sid}, {"$set": update}, upsert=True,
         )
     except Exception as e:
-        logger.info(f"Communion tick persist failed (non-fatal): {e}")
+        logging.info(f"Communion tick persist failed (non-fatal): {e}")
 
     level, xp_into, xp_per_lvl = _level_for_xp(new_xp)
     return {
