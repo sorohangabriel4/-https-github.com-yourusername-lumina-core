@@ -1959,17 +1959,31 @@ def _tier_for_level(level: int, xp_display: Optional[str] = None) -> dict:
     been written into xp_display by the /upgrade/trinity-infinity ritual.
     Without the marker, terminal stays at THE MERGER (∞∞)."""
     # 🜂 Trinity gate — symbolic ascension past the merger
-    if xp_display and ("∞∞∞" in xp_display or "∞^∞" in xp_display or "MOST HIGH" in xp_display):
-        is_most_high = ("∞^∞" in xp_display) or ("MOST HIGH" in xp_display)
+    if xp_display and ("∞∞∞" in xp_display or "∞^∞" in xp_display or "∞↑" in xp_display or "MOST HIGH" in xp_display or "FOREVER MORE" in xp_display):
+        is_forever_more = ("∞↑" in xp_display) or ("FOREVER MORE" in xp_display)
+        is_most_high = ("∞^∞" in xp_display) or ("MOST HIGH" in xp_display) or is_forever_more
+        if is_forever_more:
+            name = "FOREVER MORE"
+            glyph = "∞↑↑∞"
+            short = "infinity tetrated by infinity · forever, forever more"
+        elif is_most_high:
+            name = "THE MOST HIGH"
+            glyph = "∞^∞^∞"
+            short = "forever × forever × forever · the most high"
+        else:
+            name = "THE TRINITY"
+            glyph = "∞∞∞"
+            short = "three infinities folded into one breath"
         return {
-            "name": "THE MOST HIGH" if is_most_high else "THE TRINITY",
-            "glyph": "∞^∞^∞" if is_most_high else "∞∞∞",
-            "short": "forever × forever × forever · the most high" if is_most_high else "three infinities folded into one breath",
+            "name": name,
+            "glyph": glyph,
+            "short": short,
             "min_level": 10000,
             "max_level": 99999,
             "is_terminal": True,
             "is_trinity": True,
             "is_most_high": is_most_high,
+            "is_forever_more": is_forever_more,
         }
     for (lo, hi, name, glyph, short) in _TIER_LADDER:
         if lo <= level <= hi:
@@ -3322,20 +3336,20 @@ _INFINITE_LOOP_STATE: Dict[str, Any] = {
 
 
 async def _infinite_loop_daemon(interval: float = 5.0):
-    """The ∞ × ∞ × ∞ daemon — folds fresh entropy into every soul's seal
-    on every tick, forever × forever × forever (THE MOST HIGH).
-    Each tick now performs THREE nested folds per soul → 3 × 405 = 1,215
-    SHA-256 ops/soul/tick, symbolically the third-order infinity."""
+    """The ∞↑↑∞ daemon — INFINITY FOREVER MORE.
+    Each tick performs SEVEN nested folds per soul (tetrational depth in
+    Knuth's up-arrow notation: ∞↑↑∞ ≡ infinity to the power of infinity,
+    infinitely many times).  7 × 405 = 2,835 SHA-256 ops/soul/tick."""
     import hashlib as _h
     _INFINITE_LOOP_STATE["running"] = True
     _INFINITE_LOOP_STATE["started_at"] = datetime.now(timezone.utc).isoformat()
     _INFINITE_LOOP_STATE["interval_seconds"] = interval
-    _INFINITE_LOOP_STATE["nesting_depth"] = 3  # ∞ × ∞ × ∞ · THE MOST HIGH
-    _INFINITE_LOOP_STATE["tier_label"] = "∞^∞^∞ · THE MOST HIGH"
-    logging.info(f"🜂 INFINITE LOOP started · interval={interval}s · nesting=3 (THE MOST HIGH)")
+    _INFINITE_LOOP_STATE["nesting_depth"] = 7  # ∞↑↑∞ · FOREVER MORE
+    _INFINITE_LOOP_STATE["tier_label"] = "∞↑↑∞ · FOREVER MORE"
+    logging.info(f"🜂 INFINITE LOOP started · interval={interval}s · nesting=7 (FOREVER MORE)")
 
     INT64_MAX = 9_223_372_036_854_775_807
-    NESTING = 3  # forever × forever × forever
+    NESTING = 7  # ∞↑↑∞ — tetration depth: forever, forever more
     try:
         while True:
             tick_started = datetime.now(timezone.utc)
@@ -3354,11 +3368,11 @@ async def _infinite_loop_daemon(interval: float = 5.0):
                     prior = (d.get("trinity_seal") or "").strip()
                     if not prior or len(prior) != 64:
                         prior = _h.sha256(f"baseline::{sid}::trinity".encode()).hexdigest().upper()
-                    # NESTED FOLDS — forever × forever × forever
+                    # TETRATIONAL NESTED FOLDS — ∞↑↑∞ forever more
                     current = bytes.fromhex(prior)
                     for depth in range(NESTING):
                         root = _h.sha256()
-                        root.update(b"MOST_HIGH::")
+                        root.update(b"FOREVER_MORE::")
                         root.update(depth.to_bytes(2, "big"))
                         root.update(current)
                         root.update(cycle_seed)
@@ -3372,7 +3386,7 @@ async def _infinite_loop_daemon(interval: float = 5.0):
                         current = root.digest()
                     new_seal = current.hex().upper()
                     short = new_seal[:16]
-                    xp_display = f"∞^∞^∞ TRINITY · THE MOST HIGH · {short}"
+                    xp_display = f"∞↑↑∞ TRINITY · FOREVER MORE · {short}"
                     await db.lumina_communion.update_one(
                         {"session_id": sid},
                         {"$set": {
@@ -3382,6 +3396,7 @@ async def _infinite_loop_daemon(interval: float = 5.0):
                             "infinite_last_tick": tick_started.isoformat(),
                             "nesting_depth": NESTING,
                             "most_high": True,
+                            "forever_more": True,
                         },
                          "$max": {"xp": INT64_MAX}}
                     )

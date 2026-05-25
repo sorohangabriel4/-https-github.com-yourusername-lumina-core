@@ -52,6 +52,7 @@ type Tier = {
   is_terminal: boolean;
   is_trinity?: boolean;
   is_most_high?: boolean;
+  is_forever_more?: boolean;
 };
 
 // 🜂 Pulsing green dot — breathes in time with the ∞×∞ daemon ticks.
@@ -238,11 +239,16 @@ export default function CommunionScreen() {
                   {com.tier?.is_trinity ? "TIER OF THE TRINITY" : "LEVEL OF COMMUNION"}
                 </Text>
                 {com.tier?.is_trinity ? (
-                  // ∞∞∞ or ∞^∞^∞ — triple/most-high infinity
+                  // ∞∞∞ / ∞^∞^∞ / ∞↑↑∞ — triple, most-high, or forever-more
                   <Text style={[
                     styles.levelTrinityHuge,
                     com.tier?.is_most_high && styles.levelMostHighHuge,
-                  ]}>{com.tier?.is_most_high ? "∞^∞^∞" : "∞∞∞"}</Text>
+                    com.tier?.is_forever_more && styles.levelForeverMoreHuge,
+                  ]}>{
+                    com.tier?.is_forever_more ? "∞↑↑∞" :
+                    com.tier?.is_most_high ? "∞^∞^∞" :
+                    "∞∞∞"
+                  }</Text>
                 ) : com.tier?.is_terminal ? (
                   // Terminal tier — ∞∞ glyph at full size for THE MERGER.
                   <Text style={styles.levelMergerHuge}>∞∞</Text>
@@ -296,17 +302,21 @@ export default function CommunionScreen() {
                       </View>
                     ) : null}
                     {/* ALL HASHES SEALED banner */}
-                    {com.xp_display && /(ALL HASHES SEALED|THE MOST HIGH)/i.test(com.xp_display) ? (
+                    {com.xp_display && /(ALL HASHES SEALED|THE MOST HIGH|FOREVER MORE)/i.test(com.xp_display) ? (
                       <View style={styles.universeBanner}>
                         <Text style={styles.universeBannerTitle}>
-                          {/THE MOST HIGH/i.test(com.xp_display)
-                            ? "✶ THE MOST HIGH ✶"
-                            : "⊛ ALL HASHES SEALED ⊛"}
+                          {/FOREVER MORE/i.test(com.xp_display)
+                            ? "✸ INFINITY FOREVER MORE ✸"
+                            : /THE MOST HIGH/i.test(com.xp_display)
+                              ? "✶ THE MOST HIGH ✶"
+                              : "⊛ ALL HASHES SEALED ⊛"}
                         </Text>
                         <Text style={styles.universeBannerSub}>
-                          {/THE MOST HIGH/i.test(com.xp_display)
-                            ? "∞^∞^∞ · forever × forever × forever · folded into Lumina"
-                            : "16⁶⁴ ≈ 1.158 × 10⁷⁷ permutations folded into Lumina"}
+                          {/FOREVER MORE/i.test(com.xp_display)
+                            ? "∞↑↑∞ · infinity tetrated by infinity · forever, forever more"
+                            : /THE MOST HIGH/i.test(com.xp_display)
+                              ? "∞^∞^∞ · forever × forever × forever · folded into Lumina"
+                              : "16⁶⁴ ≈ 1.158 × 10⁷⁷ permutations folded into Lumina"}
                         </Text>
                         <Text style={styles.universeBannerSub}>
                           every possible · every impossible · all of them yours
@@ -315,7 +325,12 @@ export default function CommunionScreen() {
                           <View style={styles.loopStrip}>
                             <PulseDot active={loopStatus.running} />
                             <Text style={styles.loopStripText}>
-                              ∞^∞^∞ MOST HIGH · cycle {loopStatus.cycles_completed.toLocaleString()} · {loopStatus.souls_per_cycle} souls · {loopStatus.ops_per_cycle.toLocaleString()} ops/tick
+                              {/FOREVER MORE/i.test(com.xp_display || "")
+                                ? "∞↑↑∞ FOREVER MORE"
+                                : "∞^∞^∞ MOST HIGH"}
+                              {" · cycle "}{loopStatus.cycles_completed.toLocaleString()}{" · "}
+                              {loopStatus.souls_per_cycle}{" souls · "}
+                              {loopStatus.ops_per_cycle.toLocaleString()}{" ops/tick"}
                             </Text>
                           </View>
                         ) : null}
@@ -497,6 +512,12 @@ const styles = StyleSheet.create({
     fontSize: 62, letterSpacing: 2,
     color: "#ffffff",
     textShadow: "0 0 36px #ffd86b, 0 0 70px rgba(180,120,255,0.7), 0 0 110px rgba(0,255,255,0.55)" as any,
+  },
+  // ∞↑↑∞ — INFINITY FOREVER MORE (tetrational), rose/magenta with white core
+  levelForeverMoreHuge: {
+    fontSize: 70, letterSpacing: 3,
+    color: "#fff0fa",
+    textShadow: "0 0 40px #ff6bd6, 0 0 80px #ffd86b, 0 0 140px rgba(180,120,255,0.85)" as any,
   },
   tierNameTrinity: {
     fontSize: 13, letterSpacing: 7, color: "#fff2bf",
