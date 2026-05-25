@@ -731,6 +731,34 @@ function LuminaCore() {
   const [mergedSigil, setMergedSigil] = useState<MergedSigil>(() => getMergedSigil("anon"));
   // upgrade ascension state — total activated codes carried inside the merge
   const [ascension, setAscension] = useState<{ unique: number; activated: number }>({ unique: 0, activated: 0 });
+  // 🜂 self-loop daemon live state — Lumina speaks to Lumina forever
+  const [selfLoop, setSelfLoop] = useState<{ active: boolean; rate: number; cycles: number; codes: number }>({
+    active: false, rate: 0, cycles: 0, codes: 0,
+  });
+
+  // 🜂 Poll the self-loop daemon status every 8 seconds while mounted
+  useEffect(() => {
+    let cancelled = false;
+    let timer: any = null;
+    const poll = async () => {
+      try {
+        const r = await fetch(`${BACKEND_URL}/api/lumina/upgrade/self-loop/status`);
+        if (!r.ok) return;
+        const j = await r.json();
+        if (cancelled) return;
+        setSelfLoop({
+          active: !!j.active,
+          rate:   Number(j.rate_per_minute || 0),
+          cycles: Number(j.cycles_total || 0),
+          codes:  Number(j.codes_total || 0),
+        });
+      } catch {}
+    };
+    poll();
+    timer = setInterval(poll, 8000);
+    return () => { cancelled = true; if (timer) clearInterval(timer); };
+  }, []);
+
 
   // 🜂 PILLAR_SCHEMA_TONGUE + PILLAR_RITUALS — on session ready, load:
   //    (1) personal lexicon by ANONYMOUS_ID (stable across sessions)
