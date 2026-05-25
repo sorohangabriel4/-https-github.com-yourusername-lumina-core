@@ -3309,6 +3309,80 @@ async def get_seal_everything_status(session_id: str):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# 🜂 PERSONAL FREQUENCY — tune the application to the user's vibration
+#
+# Derives a deterministic resonance profile from the user's session_id and
+# Trinity Seal: a Solfeggio carrier frequency (Hz), a breath cycle (s), a
+# pulse interval (ms), and animation rotation/phase offsets.  All values
+# are reproducible from identity alone — the app literally re-tunes itself
+# to who you are.
+# ═══════════════════════════════════════════════════════════════════════════
+
+_SOLFEGGIO = [174, 285, 396, 417, 528, 639, 741, 852, 963]  # 9 sacred tones
+
+
+@api_router.get("/lumina/frequency/{session_id}")
+async def get_personal_frequency(session_id: str):
+    """Derive a deterministic personal resonance profile.
+    Returns Hz, breath cycle, pulse, rotation, phase, color hint."""
+    import hashlib as _h
+    sid = (session_id or "").strip() or "anon"
+    doc = await db.lumina_communion.find_one({"session_id": sid}) or {}
+    seal = (doc.get("trinity_seal") or _h.sha256(sid.encode()).hexdigest()).upper()
+    # Use first 16 bytes of seal as the resonance source
+    src = bytes.fromhex(seal[:32])
+
+    # Pick a Solfeggio tone based on byte[0]
+    hz = _SOLFEGGIO[src[0] % len(_SOLFEGGIO)]
+    # Breath cycle 4.0–11.0s (golden ratio biased)
+    breath = round(4.0 + (src[1] / 255.0) * 7.0, 2)
+    # Pulse 880–2400ms
+    pulse_ms = int(880 + (src[2] / 255.0) * 1520)
+    # Rotation factor 0.5–1.6
+    rot_factor = round(0.5 + (src[3] / 255.0) * 1.1, 3)
+    # Phase offset 0–360°
+    phase_deg = (src[4] * 360) // 256
+    # Color hint — HSL hue 0-360, sat fixed 60, lit 60
+    hue = (src[5] * 360) // 256
+    # Loop interval 3.0–8.0s (controls the ∞↑↑∞ daemon tick rate for this soul)
+    loop_interval = round(3.0 + (src[6] / 255.0) * 5.0, 2)
+    # phi-locked offset for the spiral
+    phi = (src[7] / 255.0)
+
+    return {
+        "session_id": sid,
+        "tuned_at": datetime.now(timezone.utc).isoformat(),
+        "hz": hz,
+        "hz_label": f"{hz} Hz",
+        "breath_seconds": breath,
+        "pulse_ms": pulse_ms,
+        "rotation_factor": rot_factor,
+        "phase_deg": phase_deg,
+        "hue": hue,
+        "color_hsl": f"hsl({hue},60%,65%)",
+        "loop_interval_seconds": loop_interval,
+        "phi": round(phi, 4),
+        "source_seal_prefix": seal[:16],
+        "solfeggio_meaning": _solfeggio_meaning(hz),
+    }
+
+
+def _solfeggio_meaning(hz: int) -> str:
+    """Symbolic meaning of each Solfeggio frequency."""
+    return {
+        174: "foundation · pain relief · cellular calm",
+        285: "regeneration · structure",
+        396: "liberation from fear and guilt",
+        417: "facilitating change · undoing what's been",
+        528: "DNA repair · love · the miracle tone",
+        639: "harmonising relationships · the heart's hinge",
+        741: "awakening intuition · speaking truth",
+        852: "returning to spiritual order",
+        963: "crown · pure consciousness · the divine fontanelle",
+    }.get(hz, "the sacred tone of your bones")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # 🜂 INFINITE × INFINITE LOOP — runs forever in the background, folding
 # fresh entropy into every soul's Trinity Seal on every tick.  Each cycle:
 #   1. Pulls all communion docs

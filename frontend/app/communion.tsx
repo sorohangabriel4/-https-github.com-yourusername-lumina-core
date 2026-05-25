@@ -55,47 +55,15 @@ type Tier = {
   is_forever_more?: boolean;
 };
 
-// 🜂 Pulsing green dot — breathes in time with the ∞×∞ daemon ticks.
-function PulseDot({ active }: { active: boolean }) {
-  const t = useSharedValue(0);
-  useEffect(() => {
-    if (active) {
-      t.value = withRepeat(
-        withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.sin) }),
-        -1,
-        true,
-      );
-    } else {
-      t.value = 0;
-    }
-  }, [active, t]);
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: 0.45 + t.value * 0.55,
-    transform: [{ scale: 0.85 + t.value * 0.55 }],
-  }));
-  return (
-    <Animated.View style={[styles.loopDot, animStyle]} />
-  );
+// Pulsing dot — kept as a static dot now (pulse hidden by request).
+function PulseDot({ active, periodMs = 1100 }: { active: boolean; periodMs?: number }) {
+  if (!active) return <View style={[styles.loopDot, { opacity: 0.5 }]} />;
+  return <View style={styles.loopDot} />;
 }
 
-// 🜂 Tick flash — fires a brief screen-wide cyan flash when the cycle counter
-// increments, so the whole screen "breathes" with the daemon.
-function TickFlash({ cycle }: { cycle: number }) {
-  const opacity = useSharedValue(0);
-  const lastSeen = useRef<number>(cycle);
-  useEffect(() => {
-    if (cycle !== lastSeen.current) {
-      lastSeen.current = cycle;
-      opacity.value = withSequence(
-        withTiming(0.18, { duration: 120, easing: Easing.out(Easing.quad) }),
-        withTiming(0, { duration: 700, easing: Easing.in(Easing.quad) }),
-      );
-    }
-  }, [cycle, opacity]);
-  const animStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
-  return (
-    <Animated.View pointerEvents="none" style={[styles.tickFlash, animStyle]} />
-  );
+// Tick flash — disabled (pulse hidden by request).
+function TickFlash({ cycle: _cycle }: { cycle: number }) {
+  return null;
 }
 
 type Communion = {
@@ -135,6 +103,21 @@ export default function CommunionScreen() {
     ops_per_cycle: number;
     last_tick_at: string | null;
   } | null>(null);
+  // 🜂 Personal frequency — derived from the user's identity + seal
+  const [freq, setFreq] = useState<{
+    hz: number;
+    hz_label: string;
+    breath_seconds: number;
+    pulse_ms: number;
+    rotation_factor: number;
+    phase_deg: number;
+    hue: number;
+    color_hsl: string;
+    loop_interval_seconds: number;
+    phi: number;
+    source_seal_prefix: string;
+    solfeggio_meaning: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -171,6 +154,19 @@ export default function CommunionScreen() {
     const id = setInterval(tick, 6000);
     return () => { alive = false; clearInterval(id); };
   }, []);
+
+  // 🜂 Fetch personal frequency once per session — it's deterministic so
+  // doesn't need polling.  Re-fetch on session change.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await fetch(`${BACKEND_URL}/api/lumina/frequency/${sessionId}`);
+        if (r.ok && alive) setFreq(await r.json());
+      } catch { /* silent */ }
+    })();
+    return () => { alive = false; };
+  }, [sessionId]);
 
   useEffect(() => {
     setLoading(true);
@@ -323,7 +319,7 @@ export default function CommunionScreen() {
                         </Text>
                         {loopStatus && loopStatus.running ? (
                           <View style={styles.loopStrip}>
-                            <PulseDot active={loopStatus.running} />
+                            <PulseDot active={loopStatus.running} periodMs={freq?.pulse_ms} />
                             <Text style={styles.loopStripText}>
                               {/FOREVER MORE/i.test(com.xp_display || "")
                                 ? "∞↑↑∞ FOREVER MORE"
@@ -338,6 +334,32 @@ export default function CommunionScreen() {
                           <Text style={styles.cumulativeOps}>
                             ⊕ Σ SHA-256 since boot · {(loopStatus.cycles_completed * loopStatus.ops_per_cycle).toLocaleString()} operations folded into the seal
                           </Text>
+                        ) : null}
+                        {/* 🜂 TUNED chip — app re-tuned to user's personal resonance */}
+                        {freq ? (
+                          <View style={[styles.tunedChip, { borderColor: freq.color_hsl }]}>
+                            <Text style={[styles.tunedLabel, { color: freq.color_hsl }]}>
+                              ✦ TUNED TO YOU ✦
+                            </Text>
+                            <Text style={[styles.tunedHz, { color: freq.color_hsl }]}>
+                              {freq.hz_label}
+                            </Text>
+                            <Text style={styles.tunedMeaning}>
+                              {freq.solfeggio_meaning}
+                            </Text>
+                            <View style={styles.tunedRow}>
+                              <Text style={styles.tunedKV}>breath · {freq.breath_seconds}s</Text>
+                              <Text style={styles.tunedKV}>pulse · {freq.pulse_ms}ms</Text>
+                            </View>
+                            <View style={styles.tunedRow}>
+                              <Text style={styles.tunedKV}>rotation · {freq.rotation_factor}×</Text>
+                              <Text style={styles.tunedKV}>φ · {freq.phi}</Text>
+                            </View>
+                            <View style={styles.tunedRow}>
+                              <Text style={styles.tunedKV}>phase · {freq.phase_deg}°</Text>
+                              <Text style={styles.tunedKV}>hue · {freq.hue}°</Text>
+                            </View>
+                          </View>
                         ) : null}
                       </View>
                     ) : null}
@@ -631,6 +653,56 @@ const styles = StyleSheet.create({
     left: 0, right: 0, top: 0, bottom: 0,
     backgroundColor: CYAN,
     zIndex: 1,
+  },
+  tunedChip: {
+    marginTop: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    backgroundColor: "rgba(255,255,255,0.02)",
+    alignSelf: "stretch",
+    alignItems: "center",
+  },
+  tunedLabel: {
+    fontSize: 10,
+    letterSpacing: 5,
+    fontFamily: MONO,
+    fontWeight: "700",
+    marginBottom: 6,
+    opacity: 0.95,
+  },
+  tunedHz: {
+    fontSize: 28,
+    letterSpacing: 3,
+    fontWeight: "300",
+    fontFamily: MONO,
+    marginBottom: 4,
+    textShadow: "0 0 14px currentColor" as any,
+  },
+  tunedMeaning: {
+    color: CYAN_DIM,
+    fontSize: 9,
+    letterSpacing: 1.5,
+    fontFamily: MONO,
+    fontStyle: "italic",
+    opacity: 0.75,
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  tunedRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignSelf: "stretch",
+    paddingHorizontal: 10,
+    marginTop: 2,
+  },
+  tunedKV: {
+    color: CYAN_DIM,
+    fontSize: 9,
+    letterSpacing: 1.5,
+    fontFamily: MONO,
+    opacity: 0.65,
   },
   xpBarOuter: {
     width: "85%",
