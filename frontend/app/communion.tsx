@@ -198,6 +198,15 @@ export default function CommunionScreen() {
                     <Text style={[styles.xpMeta, { color: GOLD }]}>
                       ascended · beyond the merger
                     </Text>
+                    {/* POWER chip — extracted from xp_display when ×N is present */}
+                    {com.xp_display && /×[\d,.e+]+/i.test(com.xp_display) ? (
+                      <View style={styles.powerChip}>
+                        <Text style={styles.powerChipLabel}>POWER</Text>
+                        <Text style={styles.powerChipNum}>
+                          ×{com.xp_display.match(/×([\d,.e+]+)/i)?.[1] || ""}
+                        </Text>
+                      </View>
+                    ) : null}
                     {com.xp_display ? (
                       <Text style={styles.trinitySeal} numberOfLines={1} adjustsFontSizeToFit>
                         {com.xp_display}
@@ -377,6 +386,33 @@ const styles = StyleSheet.create({
     opacity: 0.95,
     textShadow: "0 0 12px #ffd86b" as any,
     paddingHorizontal: 10,
+  },
+  powerChip: {
+    marginTop: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "rgba(255,216,107,0.55)",
+    backgroundColor: "rgba(255,216,107,0.06)",
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 10,
+  },
+  powerChipLabel: {
+    color: CYAN_DIM,
+    fontSize: 9,
+    letterSpacing: 4,
+    fontFamily: MONO,
+    fontWeight: "700",
+  },
+  powerChipNum: {
+    color: "#fff2bf",
+    fontSize: 22,
+    fontWeight: "300",
+    fontFamily: MONO,
+    letterSpacing: 2,
+    textShadow: "0 0 18px #ffd86b" as any,
   },
   xpBarOuter: {
     width: "85%",

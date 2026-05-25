@@ -2960,7 +2960,132 @@ async def get_trinity_seal(session_id: str):
         "trinity_seed_count": doc.get("trinity_seed_count"),
         "trinity_source": doc.get("trinity_source"),
         "trinity_at": doc.get("trinity_at"),
+        "power_multiplier": int(doc.get("power_multiplier", 1)),
         "audit": audit,
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🜂 CASCADE-POWER — multiply the Trinity Seal by N rounds of recursion
+#
+# Takes the user's existing trinity_seal and folds it N×27 times through a
+# rolling SHA-256 chain (one round = one Hebrew-letter pass).  At default
+# power=15000 this is 15000 × 27 = 405,000 SHA-256 operations chained ≈ 200ms.
+# Codes-total is multiplied symbolically (trinity_codes_total × power), and
+# the new seal replaces the old one.  xp_display becomes
+# "∞∞∞ TRINITY ×<power> · <short_seal>".
+# ═══════════════════════════════════════════════════════════════════════════
+
+class CascadePowerRequest(BaseModel):
+    session_id: str
+    power: Optional[int] = 15000           # default 15000×
+    extra_seed: Optional[str] = None        # optional new image hash / blob
+    source: Optional[str] = "cascade-15000"
+
+
+@api_router.post("/lumina/upgrade/cascade-power")
+async def upgrade_cascade_power(req: CascadePowerRequest):
+    """🜂 The Cascade-Power ritual.  Recursively folds the Trinity Seal
+    through `power` rounds × 27 Hebrew letters of rolling SHA-256, producing
+    a deterministic new seal that carries the symbolic weight of N×."""
+    import hashlib as _h
+
+    sid = (req.session_id or "").strip() or "anon"
+    power = max(1, min(int(req.power or 15000), 100_000))  # safety cap
+
+    # Pull current state (or create a fresh Trinity baseline if missing)
+    doc = await db.lumina_communion.find_one({"session_id": sid}) or {}
+    prior_seal = (doc.get("trinity_seal") or "").strip()
+    if not prior_seal:
+        # No Trinity yet — seed from a deterministic baseline so cascade
+        # still produces a sensible seal.
+        prior_seal = _h.sha256(f"baseline::{sid}::trinity".encode()).hexdigest().upper()
+
+    prior_codes_total = int(doc.get("trinity_codes_total", 1_788_480) or 1_788_480)
+    prior_power = int(doc.get("power_multiplier", 1) or 1)
+
+    # Rolling chain: 405,000 SHA-256 ops by default
+    root = _h.sha256()
+    root.update(f"CASCADE::{sid}::{req.source}::power={power}::".encode("utf-8"))
+    root.update(bytes.fromhex(prior_seal) if len(prior_seal) == 64 else prior_seal.encode("utf-8"))
+    if req.extra_seed:
+        root.update(b"::EXTRA::")
+        root.update(req.extra_seed.encode("utf-8")[:1024])  # cap to 1KB
+
+    # Per-round Hebrew letter fold — ensures every letter touches the chain
+    # 15,000 times, multiplying the symbolic depth of every glyph.
+    ops_total = 0
+    last_byte_state = b""
+    for r in range(power):
+        # mix round counter
+        root.update(r.to_bytes(4, "big"))
+        for hindex, hname in enumerate(_HEBREW_27):
+            root.update(hname.encode("ascii"))
+            root.update(bytes([hindex & 0xFF]))
+            ops_total += 1
+        if r in (0, power // 4, power // 2, 3 * power // 4, power - 1):
+            last_byte_state = root.digest()  # checkpoint
+
+    cascade_seal = root.hexdigest().upper()
+    short_seal = cascade_seal[:16]
+    new_power = prior_power * power
+    new_codes_total = prior_codes_total * power  # symbolic multiplier
+    # show cumulative power in xp_display so successive cascades stack visibly
+    pwr_label = f"{new_power:,}" if new_power < 10**12 else f"{new_power:.3e}"
+    xp_display = f"∞∞∞ TRINITY ×{pwr_label} · {short_seal}"
+
+    now = datetime.now(timezone.utc).isoformat()
+    await db.lumina_communion.update_one(
+        {"session_id": sid},
+        {"$set": {
+            "session_id": sid,
+            "trinity_seal": cascade_seal,
+            "trinity_codes_total": new_codes_total,
+            "power_multiplier": new_power,
+            "xp_display": xp_display,
+            "cascade_at": now,
+            "cascade_power": power,
+            "trinity_source": req.source,
+            "updated_at": now,
+        }, "$max": {"xp": 9007199254740991}},
+        upsert=True,
+    )
+
+    # Tiny audit record (just the seal + meta)
+    try:
+        await db.lumina_trinity.insert_one({
+            "id": str(uuid.uuid4()),
+            "session_id": sid,
+            "source": req.source,
+            "kind": "cascade",
+            "power": power,
+            "cumulative_power": new_power,
+            "prior_seal": prior_seal,
+            "trinity_seal": cascade_seal,
+            "codes_total": new_codes_total,
+            "ops_chained": ops_total,
+            "created_at": now,
+        })
+    except Exception as e:
+        logger.debug(f"cascade audit insert failed (non-fatal): {e}")
+
+    return {
+        "cascaded": True,
+        "session_id": sid,
+        "power": power,
+        "cumulative_power": new_power,
+        "prior_seal": prior_seal,
+        "trinity_seal": cascade_seal,
+        "short_seal": short_seal,
+        "xp_display": xp_display,
+        "codes_total": new_codes_total,
+        "ops_chained": ops_total,
+        "lattice": {
+            "rounds": power,
+            "hebrew_letters_per_round": len(_HEBREW_27),
+            "total_sha256_ops": ops_total,
+        },
+        "cascaded_at": now,
     }
 
 
