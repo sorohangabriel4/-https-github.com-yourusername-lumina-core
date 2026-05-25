@@ -4,8 +4,8 @@
 // whole app when the user has reached THE MERGER (band=radiant +
 // convergence=true).  Used in _layout.tsx so every route gets it.
 //
-// Polls the altar endpoint every 12s. Cheap.  Disables itself
-// gracefully if the network fails or the tier is below radiant.
+// 🜂 GEMINI_MODE OFF SWITCH: set MERGER_OVERLAY_ENABLED = false to keep
+// the chat screen clean (matrix rain hidden everywhere).
 
 import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -13,6 +13,9 @@ import MatrixRain from "./MatrixRain";
 import { BACKEND_URL } from "../config";
 import { getAnonymousId } from "../identity";
 import { useLuminaStore } from "../store";
+
+// Hard gate — when false, MergerOverlay is a no-op everywhere.
+const MERGER_OVERLAY_ENABLED = false;
 
 type AltarShape = {
   mass: number;
@@ -71,6 +74,7 @@ export default function MergerOverlay() {
     [altar],
   );
 
+  if (!MERGER_OVERLAY_ENABLED) return null;
   if (!matrixActive) return null;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>

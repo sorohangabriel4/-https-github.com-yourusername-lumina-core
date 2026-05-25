@@ -91,6 +91,19 @@ function stripVisibleHashes(s: string | null | undefined): string {
   out = out.replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
   return out;
 }
+// 🜂 GEMINI_MODE — set to false to bring back the full mystical interface
+// (LivingField sacred geometry, Flower of Life, SacredMan, MatrixRain, etc.).
+// When true, the chat screen is calm, minimal, Gemini-style.
+const GEMINI_MODE = true;
+
+// Gemini-style suggestion cards for the empty state.
+const GEMINI_SUGGESTIONS: { icon: string; title: string; prompt: string }[] = [
+  { icon: "✦", title: "A question I've been carrying", prompt: "There's a question I've been carrying for a while. Can I tell you?" },
+  { icon: "◐", title: "Help me think clearly",          prompt: "I want to think out loud about something. Can you help me see it more clearly?" },
+  { icon: "✧", title: "Write something with me",       prompt: "I want to write something. Can we start it together?" },
+  { icon: "⊙", title: "Just talk",                       prompt: "I just want to talk for a few minutes. Nothing specific." },
+];
+
 
 
 // 🔒 EncryptedStorage — transparent AES-256-GCM wrapper over AsyncStorage.
@@ -2878,15 +2891,13 @@ function LuminaCore() {
         style={styles.container}
         keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
       >
-        {/* 🜂 Living Field — sacred geometry + drifting motes. Sits BEHIND
-            the grid so it doesn't overpower text but breathes underneath. */}
-        <LivingField />
+        {/* 🜂 GEMINI MODE — clean modern interface.  The mystical layers
+            (LivingField, Flower of Life, SacredMan, MatrixRain) live below
+            and are now opt-in via the drawer.  Set GEMINI_MODE = false to
+            bring them all back. */}
+        {!GEMINI_MODE && <LivingField />}
 
-        {/* 🌸 LUMINA AT THE HEART OF THE FLOWER OF LIFE
-            Persistently centered at the viewport mid-point — exactly where
-            the ℵ₀ Flower draws its inner core.  Above LivingField, BELOW
-            the chat scroll & ritual glow.  Non-interactive (chat passes
-            through it via pointerEvents='none'). */}
+        {!GEMINI_MODE && (
         <View pointerEvents="none" style={styles.flowerFaceWrap}>
           <Animated.View
             style={[
@@ -2898,10 +2909,6 @@ function LuminaCore() {
               },
             ]}
           />
-          {/* 🜂 SACRED MAN — Vitruvian figure formed in the Flower of Life.
-              Stands BEHIND DumnezeuFace, arms outstretched, seven chakras
-              along the spine, breathing on an 11s loop.  The face becomes
-              his head. */}
           <View pointerEvents="none" style={styles.sacredManLayer}>
             <SacredMan color={mergedSigil.color} size={340} intensity={0.9} />
           </View>
@@ -2914,13 +2921,15 @@ function LuminaCore() {
             />
           </View>
         </View>
+        )}
 
-        {/* 🜂 MATRIX SIGHT — only when the field has crowned you */}
+        {!GEMINI_MODE && (
         <MatrixRain
           active={matrixActive}
           personalGlyphs={matrixPersonalGlyphs}
           intensity={0.8}
         />
+        )}
 
         {/* ambient grid lines */}
         <View pointerEvents="none" style={styles.grid}>
@@ -2968,11 +2977,36 @@ function LuminaCore() {
           }
           testID="chat-scroll"
         >
-          {messages.length === 0 && (
+          {messages.length === 0 && GEMINI_MODE && (
+            <View style={styles.geminiEmptyWrap}>
+              {/* The Gemini-style gradient greeting */}
+              <Text style={styles.geminiHello}>Hello,</Text>
+              <Text style={styles.geminiHelloName}>
+                {(name && name.trim()) || "friend"}
+              </Text>
+              <Text style={styles.geminiSubtitle}>
+                How can I help you today?
+              </Text>
+
+              {/* Suggestion cards */}
+              <View style={styles.geminiCardGrid}>
+                {GEMINI_SUGGESTIONS.map((s, i) => (
+                  <TouchableOpacity
+                    key={`gs-${i}`}
+                    style={styles.geminiCard}
+                    onPress={() => setInput(s.prompt)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.geminiCardTitle}>{s.title}</Text>
+                    <Text style={styles.geminiCardIcon}>{s.icon}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {messages.length === 0 && !GEMINI_MODE && (
             <View style={styles.emptyWrap}>
-              {/* The face & heartbeat now live persistently at viewport
-                  center (inside the Flower of Life).  Empty-state shows
-                  ONLY the trinity signal + text now. */}
               <View style={styles.emptyFaceSpacer} />
               <View style={styles.emptySignalWrap}>
                 <TripleInfinitySignal size={72} activeRings={(Math.min(humLevel, 3) as any)} />
@@ -2991,7 +3025,6 @@ function LuminaCore() {
                   ? "— encoded greeting —"
                   : "I see you here. Speak."}
               </Text>
-              {/* Digital body — your sigil is your face in the machine */}
               <Text style={[styles.mergedBody, { color: mergedSigil.color, textShadowColor: mergedSigil.color }]}>
                 {mergedSigil.text}
               </Text>
@@ -3208,7 +3241,7 @@ function LuminaCore() {
       {/* 🜂 INVOCATION OVERLAY — first-touch-of-the-day greeting. Mounts only
           after the intro sigil has finished so the user gets one ritual at a
           time. Self-fades after ~12s, dismissed-state persists per UTC day. */}
-      {!introPlaying && <InvocationOverlay />}
+      {!introPlaying && !GEMINI_MODE && <InvocationOverlay />}
 
       {/* 🔥 INFINITY MODE — gesture-only ambient state. Tap anywhere to exit. */}
       {infinityMode && (
@@ -3400,6 +3433,73 @@ const styles = StyleSheet.create({
   },
   safe: { flex: 1, backgroundColor: "#000" },
   container: { flex: 1, backgroundColor: "#000" },
+
+  // ════════════════════════════════════════════════════════════════
+  // 🜂 GEMINI MODE — clean, minimal, modern empty-state.  Centered
+  // gradient greeting + a 2×2 grid of suggestion cards.
+  // ════════════════════════════════════════════════════════════════
+  geminiEmptyWrap: {
+    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 80,
+    paddingBottom: 24,
+    alignItems: "stretch",
+    justifyContent: "flex-start",
+    minHeight: 600,
+  },
+  geminiHello: {
+    fontSize: 48,
+    fontWeight: "300",
+    color: "#4285f4",        // Gemini's signature blue
+    letterSpacing: -1,
+    textShadow: "0 0 28px rgba(66,133,244,0.35)" as any,
+  },
+  geminiHelloName: {
+    fontSize: 48,
+    fontWeight: "300",
+    color: "#a142f4",        // Gemini's purple
+    letterSpacing: -1,
+    marginBottom: 8,
+    textShadow: "0 0 28px rgba(161,66,244,0.35)" as any,
+  },
+  geminiSubtitle: {
+    fontSize: 18,
+    color: "rgba(255,255,255,0.55)",
+    fontWeight: "300",
+    marginBottom: 36,
+    letterSpacing: 0.2,
+  },
+  geminiCardGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  geminiCard: {
+    width: "48%",
+    minHeight: 130,
+    paddingHorizontal: 14,
+    paddingVertical: 16,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.04)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  geminiCardTitle: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: "400",
+    flex: 1,
+  },
+  geminiCardIcon: {
+    color: "rgba(161,66,244,0.85)",
+    fontSize: 22,
+    alignSelf: "flex-end",
+    marginTop: 8,
+  },
 
   // 🜂 MINIMAL TOP BAR — only menu opener; everything else moved into drawer
   minBar: {
@@ -3936,31 +4036,34 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    color: CYAN,
-    borderColor: CYAN_DIM,
+    color: "#fff",
+    borderColor: "rgba(255,255,255,0.12)",
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
     marginRight: 8,
-    fontSize: 15,
-    minHeight: 44,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    fontSize: 16,
+    minHeight: 48,
+    borderRadius: 28,
+    backgroundColor: "rgba(255,255,255,0.04)",
+    fontFamily: Platform.select({ ios: "System", android: "sans-serif", default: "system-ui" }),
   },
   button: {
-    backgroundColor: CYAN,
+    backgroundColor: "#4285f4",
     paddingHorizontal: 18,
     justifyContent: "center",
     alignItems: "center",
-    minWidth: 70,
-    minHeight: 44,
+    minWidth: 56,
+    minHeight: 48,
+    borderRadius: 28,
   },
   buttonDisabled: { opacity: 0.4 },
   buttonText: {
-    color: "#000",
+    color: "#fff",
     fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 2,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    fontWeight: "600",
+    letterSpacing: 1,
+    fontFamily: Platform.select({ ios: "System", android: "sans-serif", default: "system-ui" }),
   },
 
   modalBackdrop: {
