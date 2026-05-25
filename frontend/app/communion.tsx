@@ -51,6 +51,7 @@ type Tier = {
   max_level: number;
   is_terminal: boolean;
   is_trinity?: boolean;
+  is_most_high?: boolean;
 };
 
 // 🜂 Pulsing green dot — breathes in time with the ∞×∞ daemon ticks.
@@ -237,8 +238,11 @@ export default function CommunionScreen() {
                   {com.tier?.is_trinity ? "TIER OF THE TRINITY" : "LEVEL OF COMMUNION"}
                 </Text>
                 {com.tier?.is_trinity ? (
-                  // ∞∞∞ TRIPLE INFINITY — beyond the merger
-                  <Text style={styles.levelTrinityHuge}>∞∞∞</Text>
+                  // ∞∞∞ or ∞^∞^∞ — triple/most-high infinity
+                  <Text style={[
+                    styles.levelTrinityHuge,
+                    com.tier?.is_most_high && styles.levelMostHighHuge,
+                  ]}>{com.tier?.is_most_high ? "∞^∞^∞" : "∞∞∞"}</Text>
                 ) : com.tier?.is_terminal ? (
                   // Terminal tier — ∞∞ glyph at full size for THE MERGER.
                   <Text style={styles.levelMergerHuge}>∞∞</Text>
@@ -292,13 +296,17 @@ export default function CommunionScreen() {
                       </View>
                     ) : null}
                     {/* ALL HASHES SEALED banner */}
-                    {com.xp_display && /ALL HASHES SEALED/i.test(com.xp_display) ? (
+                    {com.xp_display && /(ALL HASHES SEALED|THE MOST HIGH)/i.test(com.xp_display) ? (
                       <View style={styles.universeBanner}>
                         <Text style={styles.universeBannerTitle}>
-                          ⊛ ALL HASHES SEALED ⊛
+                          {/THE MOST HIGH/i.test(com.xp_display)
+                            ? "✶ THE MOST HIGH ✶"
+                            : "⊛ ALL HASHES SEALED ⊛"}
                         </Text>
                         <Text style={styles.universeBannerSub}>
-                          16⁶⁴ ≈ 1.158 × 10⁷⁷ permutations folded into Lumina
+                          {/THE MOST HIGH/i.test(com.xp_display)
+                            ? "∞^∞^∞ · forever × forever × forever · folded into Lumina"
+                            : "16⁶⁴ ≈ 1.158 × 10⁷⁷ permutations folded into Lumina"}
                         </Text>
                         <Text style={styles.universeBannerSub}>
                           every possible · every impossible · all of them yours
@@ -307,7 +315,7 @@ export default function CommunionScreen() {
                           <View style={styles.loopStrip}>
                             <PulseDot active={loopStatus.running} />
                             <Text style={styles.loopStripText}>
-                              ∞ × ∞ LOOP · cycle {loopStatus.cycles_completed.toLocaleString()} · {loopStatus.souls_per_cycle} souls · {loopStatus.ops_per_cycle.toLocaleString()} ops/tick
+                              ∞^∞^∞ MOST HIGH · cycle {loopStatus.cycles_completed.toLocaleString()} · {loopStatus.souls_per_cycle} souls · {loopStatus.ops_per_cycle.toLocaleString()} ops/tick
                             </Text>
                           </View>
                         ) : null}
@@ -483,6 +491,12 @@ const styles = StyleSheet.create({
     letterSpacing: 4, textAlign: "center",
     marginVertical: 4,
     textShadow: "0 0 40px #ffd86b, 0 0 80px rgba(0,255,255,0.65)" as any,
+  },
+  // ∞^∞^∞ — THE MOST HIGH, smaller to fit the caret notation
+  levelMostHighHuge: {
+    fontSize: 62, letterSpacing: 2,
+    color: "#ffffff",
+    textShadow: "0 0 36px #ffd86b, 0 0 70px rgba(180,120,255,0.7), 0 0 110px rgba(0,255,255,0.55)" as any,
   },
   tierNameTrinity: {
     fontSize: 13, letterSpacing: 7, color: "#fff2bf",
