@@ -221,7 +221,7 @@ export default function IntroSigil({ onDone }: Props) {
 }
 
 // ─── Sub-component for the six rays ───────────────────────────────────────
-function RaysGroup({ rays }: { rays: Animated.SharedValue<number> }) {
+function RaysGroup({ rays }: { rays: any }) {
   return (
     <G>
       {[0, 1, 2, 3, 4, 5].map((i) => {
@@ -232,7 +232,7 @@ function RaysGroup({ rays }: { rays: Animated.SharedValue<number> }) {
   );
 }
 
-function Ray({ angle, rays }: { angle: number; rays: Animated.SharedValue<number> }) {
+function Ray({ angle, rays }: { angle: number; rays: any }) {
   const startR = R * 1.05;
   const endR = R * 1.45;
   const x1 = Math.cos(angle) * startR;

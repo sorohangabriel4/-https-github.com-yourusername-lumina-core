@@ -179,7 +179,7 @@ export default function MatrixRain({ active, personalGlyphs = [], hashChars = []
 
 const { height: SCREEN_H } = Dimensions.get("window");
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create<any>({
   tint: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.35)",

@@ -2103,7 +2103,7 @@ function LuminaCore() {
       saveChat(nextAfterAi);
       try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {}
       if (routeMatch.path) {
-        setTimeout(() => { try { router.push(routeMatch.path!); } catch {} }, 280);
+        setTimeout(() => { try { router.push(routeMatch.path! as any); } catch {} }, 280);
       } else if (routeMatch.openDeep) {
         setTimeout(() => setShowModal(true), 180);
       }
@@ -3419,7 +3419,7 @@ const CYAN = "#00ffff";
 const CYAN_DIM = "#00aaaa";
 const CYAN_FADE = "#006666";
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create<any>({
   // 🌸 LUMINA AT THE HEART OF THE FLOWER OF LIFE — persistent centered face
   flowerFaceWrap: {
     position: "absolute",

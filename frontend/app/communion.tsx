@@ -404,7 +404,7 @@ export default function CommunionScreen() {
 
             {/* ════════ SOUL CONSTELLATION ════════ */}
             <View style={styles.constellationWrap}>
-              <SoulConstellation sessionId={sessionId} streak={com.streak} />
+              <SoulConstellation sessionId={sessionId} streak={com?.streak ?? 0} />
             </View>
 
             {/* ════════ LEDGER NOTES ════════ */}
@@ -439,7 +439,7 @@ function romanise(n: number): string {
   return result;
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create<any>({
   root: { flex: 1, backgroundColor: "#000" },
   header: {
     flexDirection: "row",

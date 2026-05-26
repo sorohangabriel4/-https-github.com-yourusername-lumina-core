@@ -175,7 +175,7 @@ export default function InvocationOverlay() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create<any>({
   root: {
     position: "absolute",
     top: Platform.OS === "ios" ? 102 : 70,

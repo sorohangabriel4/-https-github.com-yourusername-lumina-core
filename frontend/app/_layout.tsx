@@ -7,9 +7,18 @@ import React from "react";
 import { Stack } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { StatusBar } from "react-native";
+import { StatusBar, LogBox } from "react-native";
 import { View, StyleSheet } from "react-native";
 import MergerOverlay from "../src/components/MergerOverlay";
+
+// 🤫 Silence noisy RN deprecation warnings that clog logs but aren't bugs.
+// These are migration warnings for future SDKs, not runtime errors.
+LogBox.ignoreLogs([
+  '"shadow*" style props are deprecated',
+  '"textShadow*" style props are deprecated',
+  '[expo-av]: Expo AV has been deprecated',
+  'Expo AV has been deprecated',
+]);
 
 export default function RootLayout() {
   return (

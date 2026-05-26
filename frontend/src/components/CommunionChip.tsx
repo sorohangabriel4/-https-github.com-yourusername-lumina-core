@@ -111,7 +111,7 @@ export default function CommunionChip() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create<any>({
   root: {
     minWidth: 64,
     paddingHorizontal: 9,

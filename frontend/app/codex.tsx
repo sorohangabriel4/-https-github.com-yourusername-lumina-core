@@ -343,7 +343,7 @@ export default function CodexScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create<any>({
   root: { flex: 1, backgroundColor: "#000" },
   header: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
