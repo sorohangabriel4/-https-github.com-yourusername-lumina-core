@@ -88,3 +88,9 @@ desktop/dist/linux-unpacked/lumina-desktop
 backend/static/Lumina-linux.AppImage
 backend/static/Lumina-linux-portable.tar.gz
 backend/static/upgrade_manifest.json
+.env
+.env.*
+*.env
+credentials.json
+*.key
+.credentials
