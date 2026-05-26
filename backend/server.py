@@ -1518,6 +1518,20 @@ async def desktop_windows_download():
     return _serve_desktop_artifact("windows")
 
 
+@api_router.get("/export/source")
+async def export_source():
+    """Stream the full source code ZIP — for the user to take their app elsewhere."""
+    path = Path(__file__).parent / "static" / "lumina-core-export.zip"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="source export not built yet")
+    return _FileResponse(
+        path=str(path),
+        media_type="application/zip",
+        filename="lumina-core-export.zip",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 @api_router.get("/desktop/linux")
 async def desktop_linux_appimage():
     """Stream the Linux AppImage (works on Ubuntu, Fedora, Arch, Debian)."""
